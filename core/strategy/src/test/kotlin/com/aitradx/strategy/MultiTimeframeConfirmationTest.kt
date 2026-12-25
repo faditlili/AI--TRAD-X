@@ -27,11 +27,11 @@ class MultiTimeframeConfirmationTest {
         val engine = MultiTimeframeConfirmation(strategy)
         val now = 1_000_000L
         val result = engine.evaluate("BTCUSDT", listOf(
-            TimeframeInput(requirement("15m", "1", 120_000), context("BTCUSDT", now, Direction.LONG_BIAS)),
-            TimeframeInput(requirement("1h", "2", 300_000), context("BTCUSDT", now, Direction.LONG_BIAS))
+            TimeframeInput(requirement("15m", "1", 120_000).copy(rank = 1), context("BTCUSDT", now, Direction.LONG_BIAS)),
+            TimeframeInput(requirement("1h", "2", 300_000).copy(rank = 2), context("BTCUSDT", now, Direction.LONG_BIAS))
         ), now)
         assertEquals(Direction.LONG_BIAS, result.direction)
-        assertTrue(result.agreement.compareTo(BigDecimal.ONE) == 0)
+        assertTrue(result.agreement >= BigDecimal("0.70"))
     }
 
     @Test fun rejectsStaleRequiredTimeframe() {
@@ -54,8 +54,8 @@ class MultiTimeframeConfirmationTest {
         val engine = MultiTimeframeConfirmation(strategy)
         val now = 1_000_000L
         val result = engine.evaluate("BTCUSDT", listOf(
-            TimeframeInput(requirement("15m", "1", 120_000), context("BTCUSDT", now, Direction.LONG_BIAS)),
-            TimeframeInput(requirement("1h", "2", 300_000), context("BTCUSDT", now, Direction.SHORT_BIAS, count = 6))
+            TimeframeInput(requirement("15m", "1", 120_000).copy(rank = 1), context("BTCUSDT", now, Direction.LONG_BIAS)),
+            TimeframeInput(requirement("1h", "2", 300_000).copy(rank = 2), context("BTCUSDT", now, Direction.SHORT_BIAS, count = 6))
         ), now)
         assertEquals(Direction.NEUTRAL, result.direction)
     }

@@ -7,12 +7,15 @@ data class TimeframeRequirement(
     val id: String,
     val weight: BigDecimal,
     val maximumDataAgeMillis: Long,
-    val required: Boolean = true
+    val required: Boolean = true,
+    /** Relative timeframe rank; larger values represent slower, higher timeframes. */
+    val rank: Int = 0
 ) {
     init {
         require(id.isNotBlank())
         require(weight > BigDecimal.ZERO)
         require(maximumDataAgeMillis > 0)
+        require(rank >= 0)
     }
 }
 
@@ -98,9 +101,9 @@ class MultiTimeframeConfirmation(
         val requiredFailures = evidence.filter { !it.accepted && byId[it.timeframe]?.required == true }
         val active = evidence.filter { it.accepted && it.direction != Direction.NEUTRAL }
         val longWeight = active.filter { it.direction == Direction.LONG_BIAS }
-            .fold(BigDecimal.ZERO) { acc, item -> acc.add(byId.getValue(item.timeframe).weight) }
+            .fold(BigDecimal.ZERO) { acc, item -> acc.add(byId.getValue(item.timeframe).weight.multiply(item.score)) }
         val shortWeight = active.filter { it.direction == Direction.SHORT_BIAS }
-            .fold(BigDecimal.ZERO) { acc, item -> acc.add(byId.getValue(item.timeframe).weight) }
+            .fold(BigDecimal.ZERO) { acc, item -> acc.add(byId.getValue(item.timeframe).weight.multiply(item.score)) }
         val totalWeight = evidence.filter { it.accepted }
             .fold(BigDecimal.ZERO) { acc, item -> acc.add(byId.getValue(item.timeframe).weight) }
         val winner = if (longWeight > shortWeight) Direction.LONG_BIAS
@@ -109,7 +112,7 @@ class MultiTimeframeConfirmation(
         val agreement = if (totalWeight.signum() == 0) BigDecimal.ZERO
             else winningWeight.divide(totalWeight, 8, RoundingMode.HALF_EVEN)
         val higherConflict = if (policy.requireHigherTimeframeAgreement && winner != Direction.NEUTRAL) {
-            val ordered = inputs.sortedByDescending { it.requirement.maximumDataAgeMillis }
+            val ordered = inputs.sortedByDescending { it.requirement.rank }
             val highest = ordered.firstOrNull()?.requirement?.id
             evidence.firstOrNull { it.timeframe == highest && it.accepted }?.let {
                 it.direction != Direction.NEUTRAL && it.direction != winner
