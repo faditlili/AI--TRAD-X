@@ -86,6 +86,6 @@ class PortfolioSimulatorTest {
             ExactEquityPoint(2, BigDecimal("90")),
             ExactEquityPoint(3, BigDecimal("95"))
         )
-        assertEquals(BigDecimal("10.000000000000000000"), ExactDrawdownCalculator.maxDrawdownPct(points))
+        assertEquals(0, ExactDrawdownCalculator.maxDrawdownPct(points).compareTo(BigDecimal("10")))
     }
 }
