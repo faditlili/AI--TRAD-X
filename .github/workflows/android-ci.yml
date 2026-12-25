@@ -13,13 +13,18 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source branch
-        uses: actions/checkout@v5
-        with:
-          # On push/dispatch, resolve the branch ref rather than asking Git
-          # to fetch a possibly detached event SHA. On PRs, test the PR head.
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
-          fetch-depth: 1
+      - name: Checkout SHA-256 Git repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
+        run: |
+          # This repository uses Git's SHA-256 object format. actions/checkout
+          # currently initializes SHA-1 and cannot fetch this repository.
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $AUTH_HEADER" fetch --no-tags --depth=1 origin "$SOURCE_REF"
+          git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
