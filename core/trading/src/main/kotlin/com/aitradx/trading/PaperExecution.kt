@@ -1,5 +1,7 @@
 package com.aitradx.trading
 
+import java.math.BigDecimal
+
 data class PaperFill(
     val orderId: String,
     val quantity: Double,
@@ -9,30 +11,27 @@ data class PaperFill(
 )
 
 class PaperExecution(private val feeRate: Double) {
-    init { require(feeRate.isFinite() && feeRate >= 0.0) }
+    init { require(feeRate.isFinite() && feeRate >= 0.0 && feeRate < 1.0) }
 
-    /** Returns null when a limit order has not reached its limit price. */
+    fun fillExact(order: ExactPaperOrder, marketPrice: BigDecimal, now: Long): ExactPaperFill? =
+        ExactPaperExecution(BigDecimal.valueOf(feeRate)).fill(order, marketPrice, now)
+
+    /** Compatibility boundary: calculation is decimal; output remains Double for existing callers. */
     fun fill(order: PaperOrder, marketPrice: Double, now: Long): PaperFill? {
         require(marketPrice.isFinite() && marketPrice > 0.0)
-        require(now >= order.createdAt) { "fill time cannot precede order creation" }
-
-        val executionPrice = when {
-            order.limitPrice == null -> marketPrice
-            order.side == OrderSide.BUY && marketPrice <= order.limitPrice -> marketPrice
-            order.side == OrderSide.SELL && marketPrice >= order.limitPrice -> marketPrice
-            else -> return null
-        }
-        val notional = order.quantity * executionPrice
-        require(notional.isFinite() && notional > 0.0) { "fill notional overflow" }
-        val fee = notional * feeRate
-        require(fee.isFinite()) { "fill fee overflow" }
-
+        val exactOrder = ExactPaperOrder(
+            order.id, order.symbol, order.side,
+            BigDecimal.valueOf(order.quantity),
+            order.limitPrice?.let(BigDecimal::valueOf),
+            order.createdAt
+        )
+        val exactFill = fillExact(exactOrder, BigDecimal.valueOf(marketPrice), now) ?: return null
         return PaperFill(
-            orderId = order.id,
-            quantity = order.quantity,
-            price = executionPrice,
-            fee = fee,
-            filledAt = now
+            orderId = exactFill.orderId,
+            quantity = DecimalAccounting.toFiniteDouble(exactFill.quantity, "fill quantity"),
+            price = DecimalAccounting.toFiniteDouble(exactFill.price, "fill price"),
+            fee = DecimalAccounting.toFiniteDouble(exactFill.fee, "fill fee"),
+            filledAt = exactFill.filledAt
         )
     }
 }
