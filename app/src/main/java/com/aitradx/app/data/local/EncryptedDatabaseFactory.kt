@@ -1,0 +1,34 @@
+package com.aitradx.app.data.local
+
+import android.content.Context
+import androidx.room3.Room
+import net.zetetic.database.sqlcipher.SQLCipherDriver
+import java.io.Closeable
+
+class EncryptedDatabaseHandle internal constructor(
+    val database:AiTradXDatabase,
+    private val databaseKey:ByteArray
+):Closeable {
+    override fun close() {
+        database.close()
+        databaseKey.fill(0)
+    }
+}
+
+/** Creates the local database with SQLCipher-backed Room 3. */
+class EncryptedDatabaseFactory(context:Context) {
+    private val appContext=context.applicationContext
+    fun open(databaseKey:ByteArray):EncryptedDatabaseHandle {
+        require(databaseKey.size==32) { "database key must be 256 bits" }
+        System.loadLibrary("sqlcipher")
+        val retainedKey=databaseKey.copyOf()
+        val driver=SQLCipherDriver(retainedKey,null,null)
+        val file=appContext.getDatabasePath(DATABASE_NAME)
+        file.parentFile?.mkdirs()
+        val db=Room.databaseBuilder(appContext,AiTradXDatabase::class.java,file.absolutePath)
+            .setDriver(driver)
+            .build()
+        return EncryptedDatabaseHandle(db,retainedKey)
+    }
+    companion object { const val DATABASE_NAME="aitradx-encrypted.db" }
+}
