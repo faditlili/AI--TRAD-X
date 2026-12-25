@@ -26,6 +26,8 @@ Android-first, local-first quantitative trading and market intelligence platform
 - `:core:model-runtime` — local model lifecycle and resource arbitration.
 - `:core:provider-gateway` — optional remote provider adapters and resilience.
 - `:core:storage` — persistence, audit and backup contracts.
+- `:core:security` — secret references, unlock policy and secure-storage contracts.
+- `:core:device` — device telemetry and resource-budget contracts.
 - `:core:security` — key management and secret-handling boundaries.
 - `:core:device` — Android network, memory and thermal observations.
 
@@ -55,6 +57,10 @@ AI output is untrusted input. It may explain, summarize or annotate a signal, bu
 ## Build status
 
 The project is being established incrementally. Android SDK, Gradle wrapper, dependency resolution, CI and device validation must be verified before a build can be described as successful.
+
+## Android experience
+
+The UI is Compose-first with Material 3, adaptive layout dependencies, edge-to-edge rendering, system dynamic color, and a staged Android 17 migration. Security and native-device integration are first-class modules. See [Android experience](docs/ANDROID_EXPERIENCE.md), [device integration](docs/DEVICE_INTEGRATION.md), and [UI/security acceptance](docs/UI_SECURITY_ACCEPTANCE.md).
 
 ## Documentation
 
