@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 class MultiTimeframeConfirmationTest {
     private fun candles(symbol: String, closeTime: Long, count: Int = 5) = (0 until count).map { i ->
         val price = 100.0 + i
-        Candle(symbol, "test", closeTime - (4 - i) * 60_000L - 59_999L,
+        Candle(symbol, "test", closeTime - (count - 1 - i) * 60_000L - 59_999L,
             closeTime - (4 - i) * 60_000L, price, price + 1, price - 1,
             price, 100.0, true, "test")
     }
