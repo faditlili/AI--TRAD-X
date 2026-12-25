@@ -78,7 +78,8 @@ data class PortfolioSimulationResult(
     val finalEquityExact: BigDecimal,
     val totalReturnPctExact: BigDecimal,
     val maxDrawdownPctExact: BigDecimal,
-    val openPositionQuantityExact: BigDecimal
+    val openPositionQuantityExact: BigDecimal,
+    val openPositionEntryPriceExact: BigDecimal?
 )
 
 private data class OpenSimulationPosition(
@@ -218,7 +219,8 @@ class PortfolioSimulator {
             finalEquityExact = finalEquity,
             totalReturnPctExact = totalReturnPct,
             maxDrawdownPctExact = maxDrawdownPct,
-            openPositionQuantityExact = finalOpenQuantity
+            openPositionQuantityExact = finalOpenQuantity,
+            openPositionEntryPriceExact = position?.entryPrice
         )
     }
 }
