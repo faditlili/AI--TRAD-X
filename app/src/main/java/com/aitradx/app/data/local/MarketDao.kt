@@ -11,6 +11,9 @@ import androidx.room3.Query
  suspend fun candlesRange(symbol:String,interval:String,fromTime:Long,toTime:Long):List<CandleEntity>
  @Query("SELECT MAX(openTime) FROM candles WHERE symbol=:symbol AND interval=:interval AND isClosed=1")
  suspend fun lastClosedOpenTime(symbol:String,interval:String):Long?
+ @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveCheckpoint(checkpoint:MarketCheckpointEntity)
+ @Query("SELECT * FROM market_checkpoints WHERE symbol=:symbol AND interval=:interval LIMIT 1")
+ suspend fun checkpoint(symbol:String,interval:String):MarketCheckpointEntity?
  @Query("DELETE FROM candles WHERE closeTime < :beforeTime")
  suspend fun deleteOlderThan(beforeTime:Long):Int
 }
