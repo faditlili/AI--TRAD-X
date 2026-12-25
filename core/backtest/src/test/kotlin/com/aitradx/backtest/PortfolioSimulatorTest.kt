@@ -40,7 +40,7 @@ class PortfolioSimulatorTest {
         assertEquals(110.0, result.trades.single().entryPrice)
         assertEquals(120.0, result.trades.single().exitPrice)
         assertEquals(BigDecimal("9.09090909"), result.exactTrades.single().quantity)
-        assertEquals(0, result.finalEquityExact.compareTo(BigDecimal("1090.90909080")))
+        assertEquals(0, result.finalEquityExact.compareTo(BigDecimal("1090.90909090")))
     }
 
     @Test fun feesAndSlippageReduceTheResult() {
