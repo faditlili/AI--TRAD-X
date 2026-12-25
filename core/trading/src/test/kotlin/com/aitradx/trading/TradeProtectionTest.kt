@@ -8,6 +8,9 @@ import kotlin.test.assertTrue
 
 class TradeProtectionTest {
     private fun n(value: String) = BigDecimal(value)
+    private fun assertDecimalEquals(expected: BigDecimal, actual: BigDecimal) {
+        assertTrue(expected.compareTo(actual) == 0, "Expected $expected but was $actual")
+    }
     private fun longPlan() = TradeProtectionPlan(
         position = ExactPosition("p1", "BTCUSDT", PositionSide.LONG, n("1.000"), n("100"), 1),
         initialStop = n("95"),
@@ -26,12 +29,12 @@ class TradeProtectionTest {
 
     @Test fun partialTargetsReducePositionAndNeverOverClose() {
         val first = TradeProtectionEngine.update(TradeProtectionState(longPlan()), n("106"), n("99"), n("104"), n("1"))
-        assertEquals(n("0.750"), first.state.remainingQuantity)
+        assertDecimalEquals(n("0.750"), first.state.remainingQuantity)
         assertEquals(1, first.state.nextTargetIndex)
-        assertEquals(n("0.250"), first.events.single { it.type == ProtectionEventType.PARTIAL_TAKE_PROFIT }.quantity)
+        assertDecimalEquals(n("0.250"), first.events.single { it.type == ProtectionEventType.PARTIAL_TAKE_PROFIT }.quantity)
 
         val second = TradeProtectionEngine.update(first.state, n("111"), n("104"), n("109"), n("1"))
-        assertEquals(n("0.500"), second.state.remainingQuantity)
+        assertDecimalEquals(n("0.500"), second.state.remainingQuantity)
         assertEquals(2, second.state.nextTargetIndex)
     }
 
@@ -53,14 +56,14 @@ class TradeProtectionTest {
             quantityStep = n("0.01")
         )
         val update = TradeProtectionEngine.update(TradeProtectionState(plan), n("99"), n("94"), n("95"), n("1"))
-        assertEquals(n("1"), update.state.remainingQuantity)
+        assertDecimalEquals(n("1"), update.state.remainingQuantity)
         assertTrue(update.state.activeStop <= n("100"))
     }
 
     @Test fun trailingStopUsesBestFavorableExtremeAndNeverLoosens() {
         val state = TradeProtectionState(longPlan())
         val first = TradeProtectionEngine.update(state, n("110"), n("101"), n("105"), n("2"))
-        assertEquals(n("110"), first.state.bestPriceSinceEntry)
+        assertDecimalEquals(n("110"), first.state.bestPriceSinceEntry)
         assertTrue(first.state.activeStop >= n("106"))
         val second = TradeProtectionEngine.update(first.state, n("109"), n("104"), n("105"), n("2"))
         assertTrue(second.state.activeStop >= first.state.activeStop)
