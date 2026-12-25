@@ -1,5 +1,6 @@
 package com.aitradx.strategy
 
+import com.aitradx.market.CandleValidator
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -51,7 +52,7 @@ data class MultiTimeframePolicy(
 
 /**
  * Fail-closed multi-timeframe confluence. Each timeframe is evaluated separately
- * and stale, mismatched-symbol, or malformed inputs cannot vote.
+ * and stale, mismatched-symbol, malformed, or mixed-interval inputs cannot vote.
  */
 class MultiTimeframeConfirmation(
     private val strategy: Strategy,
@@ -71,14 +72,19 @@ class MultiTimeframeConfirmation(
             val monotonic = rawClosed.zipWithNext().all { (a, b) -> b.closeTime > a.closeTime }
             val closed = rawClosed.sortedBy { it.closeTime }
             val latest = closed.lastOrNull()
+            val invalidCandle = closed.firstOrNull {
+                it.symbol != symbol || CandleValidator.validate(it).isNotEmpty()
+            }
+            val mixedIntervals = closed.map { it.interval }.distinct().size > 1
             val invalid = when {
                 ctx.symbol != symbol -> "symbol mismatch"
                 ctx.nowMillis > nowMillis || ctx.nowMillis < 0 -> "invalid context clock"
                 latest == null -> "no closed candle"
-                latest.symbol != symbol -> "candle symbol mismatch"
                 latest.closeTime > nowMillis -> "future candle"
                 nowMillis - latest.closeTime > req.maximumDataAgeMillis -> "stale timeframe data"
                 !monotonic -> "non-monotonic candles"
+                invalidCandle != null -> "invalid or mismatched candle in timeframe history"
+                mixedIntervals -> "mixed candle intervals in timeframe history"
                 else -> null
             }
             if (invalid != null) {
