@@ -1,10 +1,33 @@
 package com.aitradx.trading
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+
 object PositionSizer {
- fun quantity(equity:Double,riskPct:Double,entryPrice:Double,stopPrice:Double):Double? {
-  if(!equity.isFinite() || equity<=0 || !riskPct.isFinite() || riskPct<=0 || riskPct>100) return null
-  if(!entryPrice.isFinite() || entryPrice<=0 || !stopPrice.isFinite() || stopPrice<=0 || entryPrice==stopPrice) return null
-  val riskCash=equity*riskPct/100.0
-  val result=riskCash/kotlin.math.abs(entryPrice-stopPrice)
-  return result.takeIf{it.isFinite() && it>0}
- }
+    fun quantityExact(
+        equity: BigDecimal,
+        riskPct: BigDecimal,
+        entryPrice: BigDecimal,
+        stopPrice: BigDecimal,
+        quantityScale: Int
+    ): BigDecimal? {
+        if (equity <= BigDecimal.ZERO || riskPct <= BigDecimal.ZERO ||
+            riskPct > BigDecimal("100") || entryPrice <= BigDecimal.ZERO ||
+            stopPrice <= BigDecimal.ZERO || entryPrice.compareTo(stopPrice) == 0 ||
+            quantityScale !in 0..18
+        ) return null
+        val riskCash = equity.multiply(riskPct).divide(BigDecimal("100"))
+        val distance = entryPrice.subtract(stopPrice).abs()
+        return riskCash.divide(distance, quantityScale, RoundingMode.DOWN)
+            .takeIf { it > BigDecimal.ZERO }
+    }
+
+    fun quantity(equity: Double, riskPct: Double, entryPrice: Double, stopPrice: Double): Double? {
+        if (!equity.isFinite() || !riskPct.isFinite() || !entryPrice.isFinite() || !stopPrice.isFinite()) return null
+        val exact = quantityExact(
+            BigDecimal.valueOf(equity), BigDecimal.valueOf(riskPct),
+            BigDecimal.valueOf(entryPrice), BigDecimal.valueOf(stopPrice), 18
+        ) ?: return null
+        return exact.toDouble().takeIf { it.isFinite() && it > 0.0 }
+    }
 }
