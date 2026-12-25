@@ -10,7 +10,7 @@ data class WalkForwardConfig(
     init {
         require(initialTrainingBars >= 2)
         require(testBars >= 1)
-        require(stepBars >= 1)
+        require(stepBars >= testBars) { "stepBars must be at least testBars to keep test folds disjoint" }
         require(embargoBars >= 0)
     }
 }
