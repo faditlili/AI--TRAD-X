@@ -152,7 +152,7 @@ class PortfolioSimulator {
                     }
                     pendingDirection == Direction.SHORT_BIAS && position != null -> {
                         val open = checkNotNull(position)
-                        val rawOpen = BigDecimal.valueOf(candle.open)
+                        val rawOpen = candle.openDecimal?.let(::BigDecimal) ?: BigDecimal.valueOf(candle.open)
                         val executionPrice = rawOpen.multiply(BigDecimal.ONE.subtract(slippageRate))
                         val proceeds = open.quantity.multiply(executionPrice)
                         val exitFee = proceeds.multiply(feeRate)
@@ -189,7 +189,7 @@ class PortfolioSimulator {
             .multiply(candles.last().closeDecimal?.let(::BigDecimal) ?: BigDecimal.valueOf(candles.last().close)))
         val totalReturnPct = finalEquity.subtract(initialCapital)
             .multiply(hundred)
-            .divide(initialCapital, 18, RoundingMode.HALF_EVEN)
+            .divide(initialCapital, 34, RoundingMode.HALF_EVEN)
         val maxDrawdownPct = ExactDrawdownCalculator.maxDrawdownPct(exactCurve)
         val finalOpenQuantity = position?.quantity ?: zero
         val projectedTrades = exactTrades.map {
@@ -238,7 +238,7 @@ object ExactDrawdownCalculator {
             if (peak > BigDecimal.ZERO) {
                 val drawdown = peak.subtract(point.equity)
                     .multiply(BigDecimal("100"))
-                    .divide(peak, 18, RoundingMode.HALF_EVEN)
+                    .divide(peak, 34, RoundingMode.HALF_EVEN)
                 if (drawdown > worst) worst = drawdown
             }
         }
