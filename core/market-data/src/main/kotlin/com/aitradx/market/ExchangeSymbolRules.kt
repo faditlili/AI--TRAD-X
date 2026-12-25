@@ -71,8 +71,13 @@ data class SymbolTradingRules(
     val paperOrderRulesSupported: Boolean
         get() = status == "TRADING" && spotTradingAllowed && price != null && lotSize != null
 
+    /**
+     * Live validation is deliberately unavailable: public symbol filters do not
+     * establish account permissions, balances, order-count limits or execution state.
+     */
+    @Deprecated("Live execution is not implemented; keep this capability disabled.")
     val liveOrderValidationComplete: Boolean
-        get() = paperOrderRulesSupported && unverifiedFilterTypes.isEmpty()
+        get() = false
 }
 
 data class ExchangeInfoSnapshot(

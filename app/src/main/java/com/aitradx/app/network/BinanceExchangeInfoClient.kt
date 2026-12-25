@@ -64,7 +64,11 @@ class BinanceExchangeInfoClient(
             val byType = LinkedHashMap<String, JSONObject>()
             for (j in 0 until filters.length()) {
                 val filter = filters.getJSONObject(j)
-                byType[filter.getString("filterType")] = filter
+                val filterType = filter.getString("filterType")
+                require(!byType.containsKey(filterType)) {
+                    "duplicate exchange filter $filterType for $symbolText"
+                }
+                byType[filterType] = filter
             }
 
             fun decimal(obj: JSONObject, key: String): BigDecimal =

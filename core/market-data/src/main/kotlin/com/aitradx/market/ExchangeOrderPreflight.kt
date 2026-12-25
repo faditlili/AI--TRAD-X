@@ -9,9 +9,8 @@ data class ExchangePreflightResult(
 )
 
 /**
- * Fail-closed exchange-rule boundary. Live orders require an explicit runtime
- * opt-in AND complete validation of every exchange filter; this project keeps
- * live execution disabled until account-specific filters are implemented.
+ * Fail-closed exchange-rule boundary. Live execution is not implemented.
+ * Public symbol filters cannot prove account permissions or execution safety.
  */
 object ExchangeOrderPreflight {
     fun check(
@@ -22,24 +21,19 @@ object ExchangeOrderPreflight {
         maximumSnapshotAgeMillis: Long,
         mode: ExecutionMode = ExecutionMode.PAPER,
         liveExecutionExplicitlyEnabled: Boolean = false
+        @Suppress("UNUSED_PARAMETER") liveExecutionExplicitlyEnabled: Boolean = false
     ): ExchangePreflightResult {
+        if (mode == ExecutionMode.LIVE) {
+            return ExchangePreflightResult(
+                false,
+                listOf("live execution is not implemented; account-specific validation and execution reconciliation are incomplete")
+            )
+        }
         if (!snapshot.isFresh(nowMillis, maximumSnapshotAgeMillis)) {
             return ExchangePreflightResult(false, listOf("exchange rules snapshot is stale"))
         }
         val rules = snapshot.symbols[symbol]
             ?: return ExchangePreflightResult(false, listOf("symbol missing from exchange rules snapshot"))
-        if (mode == ExecutionMode.LIVE) {
-            if (!liveExecutionExplicitlyEnabled) {
-                return ExchangePreflightResult(false, listOf("live execution is disabled"))
-            }
-            if (!rules.liveOrderValidationComplete) {
-                return ExchangePreflightResult(
-                    false,
-                    listOf("live validation incomplete: ${rules.unverifiedFilterTypes.sorted().joinToString()}"),
-                    rules
-                )
-            }
-        }
         val result = ExchangeOrderValidator.validate(rules, request)
         return ExchangePreflightResult(result.accepted, result.violations, rules)
     }

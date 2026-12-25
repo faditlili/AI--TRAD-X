@@ -50,7 +50,7 @@ jobs:
           tools: latest
           build-mode: manual
       - name: Build Kotlin and Android sources for CodeQL extraction
-        run: |
-          gradle --no-daemon test
-          gradle --no-daemon :app:assembleDebug
+        # Build production sources for extraction. Unit tests are executed by Android CI;
+        # running them here duplicated work and made static analysis depend on test fixtures.
+        run: gradle --no-daemon :app:assembleDebug
       - uses: github/codeql-action/analyze@v4

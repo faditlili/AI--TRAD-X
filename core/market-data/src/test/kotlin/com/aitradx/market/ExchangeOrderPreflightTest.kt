@@ -30,13 +30,23 @@ class ExchangeOrderPreflightTest {
         assertTrue(result.accepted, result.violations.joinToString())
     }
 
-    @Test fun liveOrderRequiresExplicitEnablementAndAllFiltersVerified() {
-        val disabled = ExchangeOrderPreflight.check(snapshot(), "BTCUSDT", order, 1_100, 10_000, ExecutionMode.LIVE)
-        assertFalse(disabled.accepted)
-        val incomplete = ExchangeOrderPreflight.check(
-            snapshot(setOf("MAX_NUM_ORDERS")), "BTCUSDT", order, 1_100, 10_000,
+    @Test fun liveOrderIsRejectedEvenWhenSymbolFiltersLookCompleteAndCallerOptsIn() {
+        val completeSymbolRules = snapshot()
+        val result = ExchangeOrderPreflight.check(
+            completeSymbolRules, "BTCUSDT", order, 1_100, 10_000,
             ExecutionMode.LIVE, liveExecutionExplicitlyEnabled = true
         )
-        assertFalse(incomplete.accepted)
+        assertFalse(result.accepted)
+        assertTrue(result.violations.single().contains("live execution is not implemented"))
+    }
+
+    @Test fun paperModeRemainsAvailableWhileLiveModeIsLocked() {
+        val paper = ExchangeOrderPreflight.check(snapshot(), "BTCUSDT", order, 1_100, 10_000, ExecutionMode.PAPER)
+        val live = ExchangeOrderPreflight.check(
+            snapshot(), "BTCUSDT", order, 1_100, 10_000,
+            ExecutionMode.LIVE, liveExecutionExplicitlyEnabled = true
+        )
+        assertTrue(paper.accepted, paper.violations.joinToString())
+        assertFalse(live.accepted)
     }
 }

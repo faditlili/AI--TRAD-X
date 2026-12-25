@@ -29,7 +29,7 @@ class MultiTimeframeConfirmationTest {
         val strategy = Strategy { c ->
             StrategyEvaluation("test", c.symbol, Direction.LONG_BIAS, 0.8, listOf("up"))
         }
-        val now = 1_000_000L
+        val now = 100_000_000L
         val result = MultiTimeframeConfirmation(strategy).evaluate("BTCUSDT", listOf(
             TimeframeInput(requirement("15m", "1", 120_000, 1), context("BTCUSDT", now, "15m")),
             TimeframeInput(requirement("1h", "2", 300_000, 2), context("BTCUSDT", now, "1h"))
@@ -40,7 +40,7 @@ class MultiTimeframeConfirmationTest {
 
     @Test fun rejectsStaleRequiredTimeframe() {
         val strategy = Strategy { c -> StrategyEvaluation("test", c.symbol, Direction.LONG_BIAS, 0.9, emptyList()) }
-        val now = 1_000_000L
+        val now = 100_000_000L
         val result = MultiTimeframeConfirmation(strategy).evaluate("BTCUSDT", listOf(
             TimeframeInput(requirement("15m", "1", 100, 1), context("BTCUSDT", now, "15m")),
             TimeframeInput(requirement("1h", "2", 300_000, 2), context("BTCUSDT", now, "1h"))
@@ -54,7 +54,7 @@ class MultiTimeframeConfirmationTest {
             val dir = if (c.candles.first().interval == "1h") Direction.SHORT_BIAS else Direction.LONG_BIAS
             StrategyEvaluation("test", c.symbol, dir, 0.9, emptyList())
         }
-        val now = 1_000_000L
+        val now = 100_000_000L
         val result = MultiTimeframeConfirmation(strategy).evaluate("BTCUSDT", listOf(
             TimeframeInput(requirement("15m", "4", 120_000, 1), context("BTCUSDT", now, "15m")),
             TimeframeInput(requirement("1h", "1", 300_000, 2), context("BTCUSDT", now, "1h"))
@@ -69,11 +69,11 @@ class MultiTimeframeConfirmationTest {
             calls++
             StrategyEvaluation("test", c.symbol, Direction.LONG_BIAS, 0.95, emptyList())
         }
-        val mismatched = context("BTCUSDT", 1_000_000L, "1m")
+        val mismatched = context("BTCUSDT", 100_000_000L, "1m")
         val result = MultiTimeframeConfirmation(strategy).evaluate(
             "BTCUSDT",
             listOf(TimeframeInput(requirement("15m", "1", 120_000), mismatched)),
-            1_000_000L
+            100_000_000L
         )
         assertEquals(Direction.NEUTRAL, result.direction)
         assertEquals(0, calls)
@@ -86,14 +86,14 @@ class MultiTimeframeConfirmationTest {
             calls++
             StrategyEvaluation("test", c.symbol, Direction.LONG_BIAS, 0.95, emptyList())
         }
-        val ctx = context("BTCUSDT", 1_000_000L, "15m")
+        val ctx = context("BTCUSDT", 100_000_000L, "15m")
         val mixed = ctx.copy(candles = ctx.candles.mapIndexed { index, candle ->
             if (index == 1) candle.copy(symbol = "ETHUSDT") else candle
         })
         val result = MultiTimeframeConfirmation(strategy).evaluate(
             "BTCUSDT",
             listOf(TimeframeInput(requirement("15m", "1", 120_000), mixed)),
-            1_000_000L
+            100_000_000L
         )
         assertEquals(Direction.NEUTRAL, result.direction)
         assertEquals(0, calls)
