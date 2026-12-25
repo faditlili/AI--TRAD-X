@@ -43,6 +43,7 @@ jobs:
       - uses: github/codeql-action/init@v4
         with:
           languages: java-kotlin
+          tools: latest
           build-mode: manual
       - name: Build Kotlin and Android sources for CodeQL extraction
         run: |
