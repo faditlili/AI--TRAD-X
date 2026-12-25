@@ -32,6 +32,22 @@ class AdaptiveExitPlanFactoryTest {
         assertTrue(plan.targets[1].price > plan.targets[2].price)
     }
 
+    @Test fun tickRoundingDoesNotWidenInitialRiskAndKeepsTargetsAtConfiguredR() {
+        val long = ExactPosition("long-tick", "BTCUSDT", PositionSide.LONG, n("1"), n("100"), 1)
+        val longPlan = AdaptiveExitPlanFactory.create(long, n("1"), null, n("1"), n("0.001"))
+        assertNotNull(longPlan)
+        assertEquals(n("99"), longPlan.initialStop)
+        assertTrue(long.entryPrice.subtract(longPlan.initialStop) <= n("1.8"))
+        assertEquals(n("102"), longPlan.targets.first().price)
+
+        val short = ExactPosition("short-tick", "BTCUSDT", PositionSide.SHORT, n("1"), n("100"), 1)
+        val shortPlan = AdaptiveExitPlanFactory.create(short, n("1"), null, n("1"), n("0.001"))
+        assertNotNull(shortPlan)
+        assertEquals(n("101"), shortPlan.initialStop)
+        assertTrue(shortPlan.initialStop.subtract(short.entryPrice) <= n("1.8"))
+        assertEquals(n("98"), shortPlan.targets.first().price)
+    }
+
     @Test fun invalidTickOrNonPositiveTargetsFailClosed() {
         val position = ExactPosition("short", "BTCUSDT", PositionSide.SHORT, n("1"), n("1"), 1)
         assertNull(AdaptiveExitPlanFactory.create(position, n("1"), null, n("0.01"), n("0.001")))
