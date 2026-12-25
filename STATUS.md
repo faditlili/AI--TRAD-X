@@ -22,7 +22,7 @@
 - Compose BOM 2026.09.00, Material 3 adaptive 1.3.0.
 - Room 3.0.3, SQLCipher for Android 4.22.0, OkHttp 5.5.1.
 
-## Not yet verified
+## CI incident and remediation\n- Run 142 (commit `344007b94f4c29eda2fef296e68cd7ed685298cd6d81e520b962dfcd634e22b6`) failed before build: checkout attempted to fetch the event SHA as a remote ref and Git reported `couldn't find remote ref`. No Gradle task ran.\n- Hardening branch updates CI checkout to resolve the branch ref for push/dispatch and the PR head SHA for pull requests; CI action versions are refreshed. This remediation remains unverified until a new run completes.\n\n## Not yet verified
 - GitHub Actions build/test workflow has been triggered but no successful result has yet been confirmed.
 - Gradle wrapper scripts/JAR are not committed; CI installs Gradle 9.6.0 directly.
 - No physical-device installation, biometric lifecycle, encrypted database restore, native model inference, thermal or memory testing has been completed.
