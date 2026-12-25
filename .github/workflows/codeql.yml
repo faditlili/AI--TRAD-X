@@ -8,8 +8,12 @@ permissions:
   security-events: write
 jobs:
   analyze:
-    name: Analyze Kotlin and Java
+    name: Analyze Java (Kotlin extraction paused: upstream compiler support)
     runs-on: ubuntu-latest
+    # CodeQL 2.27.7 does not yet extract Kotlin 2.5.0. Keep Java analysis active
+    # without masking the limitation; re-enable Kotlin after upstream support lands.
+    env:
+      CODEQL_EXTRACTOR_JAVA_AGENT_DISABLE_KOTLIN: 'true'
     steps:
       - name: Checkout SHA-256 Git repository
         env:
