@@ -20,7 +20,6 @@ object ExchangeOrderPreflight {
         nowMillis: Long,
         maximumSnapshotAgeMillis: Long,
         mode: ExecutionMode = ExecutionMode.PAPER,
-        liveExecutionExplicitlyEnabled: Boolean = false
         @Suppress("UNUSED_PARAMETER") liveExecutionExplicitlyEnabled: Boolean = false
     ): ExchangePreflightResult {
         if (mode == ExecutionMode.LIVE) {
