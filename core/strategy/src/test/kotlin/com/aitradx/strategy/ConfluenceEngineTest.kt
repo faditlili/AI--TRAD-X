@@ -26,7 +26,7 @@ class ConfluenceEngineTest {
         val data = candles((1..80).map { it.toDouble() }).toMutableList()
         data[data.lastIndex] = data.last().copy(high = -1.0)
         val engine = ConfluenceEngine(listOf(MovingAverageCross(3, 8)))
-        val result = engine.evaluate(StrategyContext("BTCUSDT", data, 100_000))
+        val result = engine.evaluate(StrategyContext("BTCUSDT", data, 10_000_000))
         assertEquals(Direction.NEUTRAL, result.direction)
         assertEquals(MarketRegime.INVALID_DATA, result.regime)
     }
@@ -37,7 +37,7 @@ class ConfluenceEngineTest {
         val engine = ConfluenceEngine(listOf(strategy, strategy), config = ConfluenceConfig(
             minimumAgreement = 2, minimumDirectionalScore = 0.5, maximumDataAgeMillis = 200_000
         ))
-        val result = engine.evaluate(StrategyContext("BTCUSDT", data, 100_000))
+        val result = engine.evaluate(StrategyContext("BTCUSDT", data, 6_000_000))
         assertTrue(result.agreementScore in 0.0..1.0)
         assertEquals(Direction.LONG_BIAS, result.direction)
         assertEquals(MarketRegime.TREND_UP, result.regime)
