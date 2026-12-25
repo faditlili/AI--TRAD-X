@@ -15,6 +15,13 @@ android {
   versionName="0.1.0"
  }
  buildFeatures { compose=true }
+ buildTypes {
+  debug { applicationIdSuffix=".debug"; versionNameSuffix="-debug" }
+  release {
+   isMinifyEnabled=true
+   proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"),"proguard-rules.pro")
+  }
+ }
 }
 dependencies {
  implementation(project(":core:common"))
