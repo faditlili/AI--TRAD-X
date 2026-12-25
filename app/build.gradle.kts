@@ -5,11 +5,12 @@ plugins {
 }
 android {
  namespace="com.aitradx.app"
- compileSdk=36
+ compileSdk=37
  defaultConfig {
   applicationId="com.aitradx.app"
   minSdk=26
-  // Keep compile and target APIs aligned with the SDK packages available in CI.
+  // compileSdk follows the newest AndroidX AAR metadata requirement.
+  // Keep targetSdk unchanged to avoid opting into new runtime behavior.
   targetSdk=36
   versionCode=1
   versionName="0.1.0"
