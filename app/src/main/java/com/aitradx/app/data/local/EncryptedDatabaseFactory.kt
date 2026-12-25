@@ -15,7 +15,6 @@ class EncryptedDatabaseHandle internal constructor(
     }
 }
 
-/** Creates the local database with SQLCipher-backed Room 3. */
 class EncryptedDatabaseFactory(context:Context) {
     private val appContext=context.applicationContext
 
@@ -28,13 +27,18 @@ class EncryptedDatabaseFactory(context:Context) {
         require(databaseKey.size==32) { "database key must be 256 bits" }
         System.loadLibrary("sqlcipher")
         val retainedKey=databaseKey.copyOf()
-        val driver=SQLCipherDriver(retainedKey,null,null)
-        val file=appContext.getDatabasePath(DATABASE_NAME)
-        file.parentFile?.mkdirs()
-        val db=Room.databaseBuilder(appContext,AiTradXDatabase::class.java,file.absolutePath)
-            .setDriver(driver)
-            .build()
-        return EncryptedDatabaseHandle(db,retainedKey)
+        try {
+            val driver=SQLCipherDriver(retainedKey,null,null)
+            val file=appContext.getDatabasePath(DATABASE_NAME)
+            file.parentFile?.mkdirs()
+            val db=Room.databaseBuilder(appContext,AiTradXDatabase::class.java,file.absolutePath)
+                .setDriver(driver)
+                .build()
+            return EncryptedDatabaseHandle(db,retainedKey)
+        } catch(t:Throwable) {
+            retainedKey.fill(0)
+            throw t
+        }
     }
 
     companion object { const val DATABASE_NAME="aitradx-encrypted.db" }
