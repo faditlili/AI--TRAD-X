@@ -17,7 +17,7 @@ class ConfluenceEngineTest {
         val engine = ConfluenceEngine(listOf(MovingAverageCross(3, 8)), config = ConfluenceConfig(
             minimumAgreement = 1, minimumDirectionalScore = 0.1, maximumDataAgeMillis = 1
         ))
-        val result = engine.evaluate(StrategyContext("BTCUSDT", data, 100_000))
+        val result = engine.evaluate(StrategyContext("BTCUSDT", data, 10_000_000))
         assertEquals(Direction.NEUTRAL, result.direction)
         assertEquals(MarketRegime.STALE_DATA, result.regime)
     }
