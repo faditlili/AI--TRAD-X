@@ -2,6 +2,7 @@ plugins {
  id("com.android.application")
  id("org.jetbrains.kotlin.android")
  id("org.jetbrains.kotlin.plugin.compose")
+ id("com.google.devtools.ksp")
 }
 android {
  namespace="com.aitradx.app"
@@ -52,6 +53,10 @@ dependencies {
  implementation("androidx.navigation3:navigation3-runtime:1.2.0")
  implementation("androidx.navigation3:navigation3-ui:1.2.0")
  implementation("androidx.core:core-ktx:1.17.0")
+ implementation("androidx.room3:room3-runtime:3.0.3")
+ implementation("net.zetetic:sqlcipher-android:4.22.0@aar")
+ implementation("androidx.sqlite:sqlite:2.7.1")
+ ksp("androidx.room3:room3-compiler:3.0.3")
  implementation("androidx.biometric:biometric:1.4.0")
  implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
  debugImplementation("androidx.compose.ui:ui-tooling")
