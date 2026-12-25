@@ -86,11 +86,20 @@ class PortfolioSimulator {
                     pendingDirection == Direction.LONG_BIAS && position == null -> {
                         val executionPrice = candle.open * (1.0 + config.slippageBps / 10_000.0)
                         val allocation = cash * (config.maxAllocationPct / 100.0)
-                        val quantity = allocation / (executionPrice * (1.0 + config.feeRate))
+                        var quantity = allocation / (executionPrice * (1.0 + config.feeRate))
                         if (quantity.isFinite() && quantity > 0.0) {
-                            val notional = quantity * executionPrice
-                            val fee = notional * config.feeRate
-                            if (notional.isFinite() && fee.isFinite() && notional + fee <= cash) {
+                            var notional = quantity * executionPrice
+                            var fee = notional * config.feeRate
+                            // Floating-point rounding can make an exactly affordable
+                            // order exceed its cash budget by one ULP (e.g. 1000/110*110).
+                            if (notional + fee > minOf(cash, allocation)) {
+                                quantity = Math.nextDown(quantity)
+                                notional = quantity * executionPrice
+                                fee = notional * config.feeRate
+                            }
+                            if (notional.isFinite() && fee.isFinite() &&
+                                notional > 0.0 && notional + fee <= minOf(cash, allocation)
+                            ) {
                                 cash -= notional + fee
                                 feesPaid += fee
                                 position = OpenSimulationPosition(
