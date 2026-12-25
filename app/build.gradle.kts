@@ -5,7 +5,8 @@ plugins {
 }
 android {
  namespace="com.aitradx.app"
- compileSdk=36
+ // AndroidX Compose 1.12.1 and related dependencies require API 37+.
+ compileSdk=37
  defaultConfig {
   applicationId="com.aitradx.app"
   minSdk=26
