@@ -39,10 +39,9 @@ class PaperExecutionTest {
         }
     }
 
-    @Test fun rejectsFeeOverflow() {
-        val unsafe = PaperExecution(1e308)
+    @Test fun rejectsInvalidFeeRateAtConstruction() {
         assertFailsWith<IllegalArgumentException> {
-            unsafe.fill(order(OrderSide.BUY, null), 100.0, 101)
+            PaperExecution(1e308)
         }
     }
 }
