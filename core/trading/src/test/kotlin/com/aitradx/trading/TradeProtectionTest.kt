@@ -27,8 +27,6 @@ class TradeProtectionTest {
     @Test fun partialTargetsReducePositionAndNeverOverClose() {
         val first = TradeProtectionEngine.update(TradeProtectionState(longPlan()), n("106"), n("99"), n("104"), n("1"))
         assertEquals(n("0.750"), first.state.remainingQuantity)
-        assertEquals(0, first.state.nextTargetIndex)
-        // First target was not touched at 106? It was: next target index advances.
         assertEquals(1, first.state.nextTargetIndex)
         assertEquals(n("0.250"), first.events.single().quantity)
 
