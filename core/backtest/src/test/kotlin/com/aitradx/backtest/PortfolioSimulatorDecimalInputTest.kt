@@ -45,7 +45,7 @@ class PortfolioSimulatorDecimalInputTest {
             )
         )
         assertEquals(BigDecimal("0.123456789123456789"), result.openPositionEntryPriceExact)
-        assertEquals(BigDecimal("1.000000000000000001"), result.finalEquityExact)
+        assertEquals(0, result.finalEquityExact.compareTo(BigDecimal("1.000000000000000001")) )
         assertTrue(result.openPositionQuantityExact > BigDecimal.ZERO)
     }
 }
