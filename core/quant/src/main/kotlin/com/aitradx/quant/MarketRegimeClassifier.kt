@@ -30,7 +30,9 @@ data class MarketRegimePolicy(
 /** Classifies closed-candle regime; thresholds are configurable and not predictive guarantees. */
 class MarketRegimeClassifier(private val policy: MarketRegimePolicy = MarketRegimePolicy()) {
     fun classify(candles: List<Candle>): MarketRegimeResult {
-        val closed = candles.filter { it.isClosed }.sortedBy { it.closeTime }
+        val rawClosed = candles.filter { it.isClosed }
+        val monotonic = rawClosed.zipWithNext().all { (a, b) -> b.closeTime > a.closeTime }
+        val closed = rawClosed.sortedBy { it.closeTime }
         val minimum = maxOf(policy.adxPeriod * 2 + 1, policy.slowEmaPeriod, 2)
         if (closed.size < minimum || closed.any {
                 !it.close.isFinite() || !it.high.isFinite() || !it.low.isFinite() ||
@@ -39,7 +41,7 @@ class MarketRegimeClassifier(private val policy: MarketRegimePolicy = MarketRegi
             return MarketRegimeResult(MarketRegime.UNCLASSIFIED, null, null, null, null,
                 listOf("insufficient or invalid closed-candle data"))
         }
-        if (closed.zipWithNext().any { (a, b) -> b.closeTime <= a.closeTime }) {
+        if (!monotonic) {
             return MarketRegimeResult(MarketRegime.UNCLASSIFIED, null, null, null, null,
                 listOf("non-monotonic candle timestamps"))
         }
