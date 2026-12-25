@@ -1,5 +1,6 @@
 package com.aitradx.strategy
 
+import com.aitradx.market.CandleInterval
 import com.aitradx.market.CandleValidator
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -76,7 +77,9 @@ class MultiTimeframeConfirmation(
                 it.symbol != symbol || CandleValidator.validate(it).isNotEmpty()
             }
             val mixedIntervals = closed.map { it.interval }.distinct().size > 1
+            val expectedInterval = CandleInterval.fromWire(req.id)
             val invalid = when {
+                expectedInterval == null -> "unsupported timeframe id"
                 ctx.symbol != symbol -> "symbol mismatch"
                 ctx.nowMillis > nowMillis || ctx.nowMillis < 0 -> "invalid context clock"
                 latest == null -> "no closed candle"
@@ -85,6 +88,9 @@ class MultiTimeframeConfirmation(
                 !monotonic -> "non-monotonic candles"
                 invalidCandle != null -> "invalid or mismatched candle in timeframe history"
                 mixedIntervals -> "mixed candle intervals in timeframe history"
+                closed.any { it.interval != req.id } -> "candle interval does not match timeframe requirement"
+                closed.any { it.closeTime - it.openTime + 1L != expectedInterval.durationMillis } ->
+                    "candle duration does not match timeframe requirement"
                 else -> null
             }
             if (invalid != null) {

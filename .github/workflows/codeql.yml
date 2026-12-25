@@ -43,7 +43,7 @@ jobs:
         with:
           gradle-version: '9.6.0'
       - name: Install Android SDK components
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"
       - uses: github/codeql-action/init@v4
         with:
           languages: java-kotlin
