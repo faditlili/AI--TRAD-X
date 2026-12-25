@@ -38,6 +38,19 @@ object CandleValidator {
         val l = exact("lowDecimal", c.lowDecimal)
         val close = exact("closeDecimal", c.closeDecimal)
         val volume = exact("volumeDecimal", c.volumeDecimal)
+        val decimalProjectionPairs = listOf(
+            "openDecimal" to (o to c.open),
+            "highDecimal" to (h to c.high),
+            "lowDecimal" to (l to c.low),
+            "closeDecimal" to (close to c.close),
+            "volumeDecimal" to (volume to c.volume)
+        )
+        decimalProjectionPairs.forEach { (field, pair) ->
+            val (decimal, projection) = pair
+            if (decimal != null && decimal.toDouble() != projection) {
+                add(DataViolation(field, "decimal source and compatibility projection disagree"))
+            }
+        }
         if (listOf(o, h, l, close).any { it != null && it <= BigDecimal.ZERO }) {
             add(DataViolation("ohlcDecimal", "prices must be positive"))
         }
