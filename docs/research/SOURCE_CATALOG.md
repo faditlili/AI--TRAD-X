@@ -14,6 +14,11 @@ This catalog distinguishes inspected public projects from dependencies actually 
 | [OpenWeights](https://github.com/ExperimentalMachines/openweights) | Android reference implementation for local GGUF inference | Upstream describes llama.cpp / ExecuTorch; build instructions currently cite JDK 21, API 37 and arm64-v8a | Use as an implementation reference, not an app dependency; ABI and toolchain differ from current CI | Preliminary review |
 | [LEAN](https://github.com/QuantConnect/Lean) | Full research/backtesting/live algorithm engine | .NET/C# ecosystem; not a native Kotlin/Android library | Reference architecture for event-driven simulation and multi-asset portfolio accounting; do not embed in Android app | Architecture reference |
 
+| [OpenGamma Strata](https://github.com/tradingtechnologies/Strata) | Pricing, market conventions, scenario valuation and market-risk analytics | Apache-2.0; Java 8+; broad module and dependency surface | Strong JVM research candidate for selected analytics modules; isolate from Android UI and evaluate dependency size before integration | Evaluated, not integrated |
+| [finmath-lib](https://github.com/finmath/finmath-lib) | Mathematical finance, stochastic models, Monte Carlo, optimization and numerical methods | Apache-2.0; Java 11 and Java 8 variants; Kotlin examples are emerging | Candidate for a separate quantitative mathematics adapter; inspect dependency graph and Android runtime cost | Evaluated, not integrated |
+| [OlliteRT](https://github.com/NightMean/OlliteRT) | Local Android inference exposed as an OpenAI-compatible API | Apache-2.0; built on LiteRT-LM; repository is an application/reference, not a drop-in SDK | Reference for local endpoint compatibility, model import and on-device benchmarking; do not embed its whole app | Evaluated, not integrated |
+| [LiteRT Android samples](https://github.com/google-ai-edge/litert-samples) | Official Kotlin inference integration patterns, model delivery, streaming and Compose/ViewModel lifecycle | Google-maintained examples; inspect per-directory license and exact API/version before copying | Preferred implementation reference for a native LiteRT-LM adapter and Play on-device model delivery | Evaluated, not integrated |
+
 ## Integration gates
 
 1. Confirm repository ownership, activity, tagged release and security policy.
