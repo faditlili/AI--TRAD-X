@@ -22,7 +22,7 @@
 - Compose BOM 2026.09.00, Material 3 adaptive 1.3.0.
 - Room 3.0.3, SQLCipher for Android 4.22.0, OkHttp 5.5.1.
 
-## CI incident and remediation\n- Run 142 (commit `344007b94f4c29eda2fef296e68cd7ed685298cd6d81e520b962dfcd634e22b6`) failed before build: checkout attempted to fetch the event SHA as a remote ref and Git reported `couldn't find remote ref`. No Gradle task ran.\n- Hardening branch updates CI checkout to resolve the branch ref for push/dispatch and the PR head SHA for pull requests; CI action versions are refreshed. This remediation remains unverified until a new run completes.\n\n## Not yet verified
+## CI incident and remediation\n- Run 142 failed because the event SHA was not fetchable as a remote ref. Run 148 then exposed the root cause: the repository uses Git SHA-256 object format, while `actions/checkout` initialized a SHA-1 client (`fatal: mismatched algorithms: client sha1; server sha256`). No Gradle task ran in either attempt.\n- The hardening branch now initializes Git with `--object-format=sha256` and fetches the event branch/PR ref directly using the read-only workflow token. This remediation remains unverified until the next CI run completes.\n\n## Not yet verified
 - GitHub Actions build/test workflow has been triggered but no successful result has yet been confirmed.
 - Gradle wrapper scripts/JAR are not committed; CI installs Gradle 9.6.0 directly.
 - No physical-device installation, biometric lifecycle, encrypted database restore, native model inference, thermal or memory testing has been completed.
