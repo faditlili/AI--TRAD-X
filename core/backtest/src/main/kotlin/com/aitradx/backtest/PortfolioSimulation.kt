@@ -22,7 +22,11 @@ data class PortfolioSimulationConfig(
     val feeRate: Double,
     val slippageBps: Double,
     val maxAllocationPct: Double = 100.0,
-    val quantityScale: Int = 8
+    val quantityScale: Int = 8,
+    val initialCapitalDecimal: String? = null,
+    val feeRateDecimal: String? = null,
+    val slippageBpsDecimal: String? = null,
+    val maxAllocationPctDecimal: String? = null
 ) {
     init {
         require(initialCapital.isFinite() && initialCapital > 0.0)
@@ -30,6 +34,10 @@ data class PortfolioSimulationConfig(
         require(slippageBps.isFinite() && slippageBps >= 0.0 && slippageBps < 10_000.0)
         require(maxAllocationPct.isFinite() && maxAllocationPct > 0.0 && maxAllocationPct <= 100.0)
         require(quantityScale in 0..18) { "quantityScale must be between 0 and 18" }
+        initialCapitalDecimal?.let { require(runCatching { BigDecimal(it) }.getOrNull()?.let { n -> n > BigDecimal.ZERO } == true) }
+        feeRateDecimal?.let { require(runCatching { BigDecimal(it) }.getOrNull()?.let { n -> n >= BigDecimal.ZERO && n < BigDecimal.ONE } == true) }
+        slippageBpsDecimal?.let { require(runCatching { BigDecimal(it) }.getOrNull()?.let { n -> n >= BigDecimal.ZERO && n < BigDecimal("10000") } == true) }
+        maxAllocationPctDecimal?.let { require(runCatching { BigDecimal(it) }.getOrNull()?.let { n -> n > BigDecimal.ZERO && n <= BigDecimal("100") } == true) }
     }
 }
 
@@ -100,10 +108,12 @@ class PortfolioSimulator {
 
         val zero = BigDecimal.ZERO
         val hundred = BigDecimal("100")
-        val feeRate = BigDecimal.valueOf(config.feeRate)
-        val slippageRate = BigDecimal.valueOf(config.slippageBps).divide(BigDecimal("10000"))
-        val allocationRate = BigDecimal.valueOf(config.maxAllocationPct).divide(hundred)
-        val initialCapital = BigDecimal.valueOf(config.initialCapital)
+        val feeRate = config.feeRateDecimal?.let(::BigDecimal) ?: BigDecimal.valueOf(config.feeRate)
+        val slippageBps = config.slippageBpsDecimal?.let(::BigDecimal) ?: BigDecimal.valueOf(config.slippageBps)
+        val allocationPct = config.maxAllocationPctDecimal?.let(::BigDecimal) ?: BigDecimal.valueOf(config.maxAllocationPct)
+        val slippageRate = slippageBps.divide(BigDecimal("10000"))
+        val allocationRate = allocationPct.divide(hundred)
+        val initialCapital = config.initialCapitalDecimal?.let(::BigDecimal) ?: BigDecimal.valueOf(config.initialCapital)
         val quantityRounding = RoundingMode.DOWN
 
         var cash = initialCapital
@@ -118,7 +128,7 @@ class PortfolioSimulator {
             if (index > 0) {
                 when {
                     pendingDirection == Direction.LONG_BIAS && position == null -> {
-                        val rawOpen = BigDecimal.valueOf(candle.open)
+                        val rawOpen = candle.openDecimal?.let(::BigDecimal) ?: BigDecimal.valueOf(candle.open)
                         val executionPrice = rawOpen.multiply(BigDecimal.ONE.add(slippageRate))
                         val allocation = cash.multiply(allocationRate)
                         val unitCostWithFee = executionPrice.multiply(BigDecimal.ONE.add(feeRate))
@@ -160,7 +170,7 @@ class PortfolioSimulator {
                 }
             }
 
-            val close = BigDecimal.valueOf(candle.close)
+            val close = candle.closeDecimal?.let(::BigDecimal) ?: BigDecimal.valueOf(candle.close)
             val markedEquity = cash.add((position?.quantity ?: zero).multiply(close))
             check(markedEquity >= zero) { "decimal accounting invariant: negative equity" }
             val projectedEquity = markedEquity.toDouble()
@@ -175,7 +185,7 @@ class PortfolioSimulator {
         }
 
         val finalEquity = cash.add((position?.quantity ?: zero)
-            .multiply(BigDecimal.valueOf(candles.last().close)))
+            .multiply(candles.last().closeDecimal?.let(::BigDecimal) ?: BigDecimal.valueOf(candles.last().close)))
         val totalReturnPct = finalEquity.subtract(initialCapital)
             .multiply(hundred)
             .divide(initialCapital, 18, RoundingMode.HALF_EVEN)
