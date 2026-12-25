@@ -1,11 +1,11 @@
 name: Android CI
 on:
   push:
-    branches: [main]
+    branches: [main, "hardening/**"]
   pull_request:
   workflow_dispatch:
 concurrency:
-  group: ai-trad-x-android-ci
+  group: ai-trad-x-android-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -13,18 +13,27 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout source branch
+        uses: actions/checkout@v5
+        with:
+          # On push/dispatch, resolve the branch ref rather than asking Git
+          # to fetch a possibly detached event SHA. On PRs, test the PR head.
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          fetch-depth: 1
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '9.6.0'
-      - name: Install Android SDK
+      - name: Install Android SDK components
         run: sdkmanager "platforms;android-37" "build-tools;36.0.0" "platform-tools"
-      - name: Unit tests
-        run: gradle test
+      - name: Verify Kotlin/JVM modules
+        run: gradle --no-daemon test
       - name: Assemble debug APK
-        run: gradle :app:assembleDebug
+        run: gradle --no-daemon :app:assembleDebug
