@@ -1,4 +1,4 @@
 package com.aitradx.market
 data class DataQualityReport(val symbol:MarketSymbol,val interval:CandleInterval,val checkedAt:Long,val candleCount:Int,val findings:List<IntegrityFinding>) {
- val isUsable:Boolean get()=findings.none{it.kind==IntegrityKind.INVALID || it.kind==IntegrityKind.GAP || it.kind==IntegrityKind.DUPLICATE || it.kind==IntegrityKind.OUT_OF_ORDER}
+ val isUsable:Boolean get()=findings.none{it.kind in setOf(IntegrityKind.INVALID,IntegrityKind.GAP,IntegrityKind.DUPLICATE,IntegrityKind.OUT_OF_ORDER,IntegrityKind.OPEN_CANDLE)}
 }
