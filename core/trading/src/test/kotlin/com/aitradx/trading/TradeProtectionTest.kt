@@ -33,9 +33,18 @@ class TradeProtectionTest {
         assertEquals(1, first.state.nextTargetIndex)
         assertDecimalEquals(n("0.250"), first.events.single { it.type == ProtectionEventType.PARTIAL_TAKE_PROFIT }.quantity)
 
-        val second = TradeProtectionEngine.update(first.state, n("111"), n("104"), n("109"), n("1"))
+        val second = TradeProtectionEngine.update(first.state, n("111"), n("105"), n("109"), n("1"))
         assertDecimalEquals(n("0.500"), second.state.remainingQuantity)
         assertEquals(2, second.state.nextTargetIndex)
+    }
+
+    @Test fun tightenedStopWinsWhenLaterCandleAlsoTouchesNextTarget() {
+        val first = TradeProtectionEngine.update(TradeProtectionState(longPlan()), n("106"), n("99"), n("104"), n("1"))
+        assertDecimalEquals(n("104"), first.state.activeStop)
+        val second = TradeProtectionEngine.update(first.state, n("111"), n("104"), n("109"), n("1"))
+        assertTrue(second.state.closed)
+        assertDecimalEquals(n("0"), second.state.remainingQuantity)
+        assertEquals(ProtectionEventType.TRAILING_STOP, second.events.single().type)
     }
 
     @Test fun breakEvenAndTrailingStopsOnlyTightenForLong() {
