@@ -16,6 +16,12 @@ class WalkForwardSplitterTest {
         assertTrue(folds.all { it.trainEndExclusive <= it.testStartInclusive && it.testSize == 4 })
     }
 
+    @Test fun rejectsOverlappingTestWindows() {
+        assertFailsWith<IllegalArgumentException> {
+            WalkForwardSplitter.split(40, WalkForwardConfig(10, 8, 4))
+        }
+    }
+
     @Test fun rejectsDatasetWithoutCompleteFold() {
         assertFailsWith<IllegalArgumentException> {
             WalkForwardSplitter.split(10, WalkForwardConfig(8, 3, 1))
