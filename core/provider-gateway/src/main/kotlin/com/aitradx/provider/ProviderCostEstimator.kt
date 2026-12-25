@@ -5,8 +5,8 @@ data class TokenPricing(val inputMicrosPerThousand:Long,val outputMicrosPerThous
 object ProviderCostEstimator {
  fun estimate(inputTokens:Long,outputTokens:Long,pricing:TokenPricing):Long {
   require(inputTokens>=0 && outputTokens>=0)
-  val input=inputTokens*pricing.inputMicrosPerThousand/1000
-  val output=outputTokens*pricing.outputMicrosPerThousand/1000
+  val input=Math.multiplyExact(inputTokens,pricing.inputMicrosPerThousand)/1000
+  val output=Math.multiplyExact(outputTokens,pricing.outputMicrosPerThousand)/1000
   return Math.addExact(input,output)
  }
 }
