@@ -1,5 +1,8 @@
 package com.aitradx.risk
 
+import java.math.BigDecimal
+import java.math.RoundingMode
+
 data class RiskPolicy(
     val enabled: Boolean = false,
     val maxRiskPerTradePct: Double = 1.0,
@@ -30,10 +33,22 @@ class RiskGate(private val policy: RiskPolicy) {
         if (!request.proposedLoss.isFinite() || request.proposedLoss <= 0.0) return reject("invalid proposed loss")
         if (!request.portfolioRiskPct.isFinite() || request.portfolioRiskPct < 0.0) return reject("invalid portfolio risk")
         if (!request.dailyLossPct.isFinite() || request.dailyLossPct < 0.0) return reject("invalid daily loss")
-        val tradeRiskPct = request.proposedLoss / request.equity * 100.0
-        if (!tradeRiskPct.isFinite() || tradeRiskPct > policy.maxRiskPerTradePct) return reject("per-trade limit exceeded")
-        if (request.portfolioRiskPct + tradeRiskPct > policy.maxPortfolioRiskPct) return reject("portfolio limit exceeded")
-        if (request.dailyLossPct >= policy.maxDailyLossPct) return reject("daily loss limit reached")
+
+        // Convert only at the legacy API boundary. All threshold arithmetic and
+        // comparisons below use decimal values and an explicit rounding policy.
+        val equity = BigDecimal.valueOf(request.equity)
+        val proposedLoss = BigDecimal.valueOf(request.proposedLoss)
+        val portfolioRisk = BigDecimal.valueOf(request.portfolioRiskPct)
+        val dailyLoss = BigDecimal.valueOf(request.dailyLossPct)
+        val maxTradeRisk = BigDecimal.valueOf(policy.maxRiskPerTradePct)
+        val maxPortfolioRisk = BigDecimal.valueOf(policy.maxPortfolioRiskPct)
+        val maxDailyLoss = BigDecimal.valueOf(policy.maxDailyLossPct)
+
+        val tradeRiskPct = proposedLoss.multiply(BigDecimal("100"))
+            .divide(equity, 34, RoundingMode.HALF_EVEN)
+        if (tradeRiskPct > maxTradeRisk) return reject("per-trade limit exceeded")
+        if (portfolioRisk.add(tradeRiskPct) > maxPortfolioRisk) return reject("portfolio limit exceeded")
+        if (dailyLoss >= maxDailyLoss) return reject("daily loss limit reached")
         return RiskDecision(true, emptyList())
     }
 }
