@@ -134,7 +134,7 @@ class PortfolioSimulator {
 
         val finalEquity = curve.last().equity
         val totalReturnPct = (finalEquity / config.initialCapital - 1.0) * 100.0
-        val maxDrawdownPct = DrawdownCalculator.maxDrawdownPct(EquityCurve(curve))
+        val maxDrawdownPct = DrawdownCalculator.maxDrawdownPct(curve)
         val winRate = if (trades.isEmpty()) 0.0 else
             trades.count { it.netPnl > 0.0 }.toDouble() / trades.size * 100.0
 
