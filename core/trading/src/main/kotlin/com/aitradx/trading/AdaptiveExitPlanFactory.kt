@@ -1,0 +1,82 @@
+package com.aitradx.trading
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+data class AdaptiveExitConfig(
+    val stopAtrMultiple: BigDecimal = BigDecimal("1.8"),
+    val trailingAtrMultiple: BigDecimal = BigDecimal("2.5"),
+    val breakEvenAtR: BigDecimal = BigDecimal("1.25"),
+    val targetRMultiples: List<BigDecimal> = listOf(
+        BigDecimal("1.5"), BigDecimal("2.5"), BigDecimal("4.0")
+    ),
+    val targetClosePercents: List<BigDecimal> = listOf(
+        BigDecimal("30"), BigDecimal("30"), BigDecimal("20")
+    )
+) {
+    init {
+        require(stopAtrMultiple > BigDecimal.ZERO && trailingAtrMultiple > BigDecimal.ZERO)
+        require(breakEvenAtR > BigDecimal.ZERO)
+        require(targetRMultiples.isNotEmpty() && targetRMultiples.size == targetClosePercents.size)
+        require(targetRMultiples.all { it > BigDecimal.ZERO })
+        require(targetRMultiples.zipWithNext().all { (a, b) -> a < b })
+        require(targetClosePercents.all { it > BigDecimal.ZERO && it <= BigDecimal("100") })
+        require(targetClosePercents.fold(BigDecimal.ZERO, BigDecimal::add) <= BigDecimal("100"))
+    }
+}
+
+/**
+ * Builds a volatility/structure-aware staged exit plan.
+ * The stop distance is the wider of ATR protection and the supplied structural swing.
+ * Tick rounding is conservative and the returned stop is the price used for sizing.
+ */
+object AdaptiveExitPlanFactory {
+    fun create(
+        position: ExactPosition,
+        atr: BigDecimal,
+        structuralSwing: BigDecimal?,
+        priceTick: BigDecimal,
+        quantityStep: BigDecimal,
+        config: AdaptiveExitConfig = AdaptiveExitConfig()
+    ): TradeProtectionPlan? {
+        if (atr <= BigDecimal.ZERO || priceTick <= BigDecimal.ZERO || quantityStep <= BigDecimal.ZERO) return null
+        if (structuralSwing != null && structuralSwing <= BigDecimal.ZERO) return null
+        val long = position.side == PositionSide.LONG
+        val atrDistance = atr.multiply(config.stopAtrMultiple)
+        val structuralDistance = when {
+            structuralSwing == null -> BigDecimal.ZERO
+            long && structuralSwing < position.entryPrice -> position.entryPrice.subtract(structuralSwing)
+            !long && structuralSwing > position.entryPrice -> structuralSwing.subtract(position.entryPrice)
+            else -> BigDecimal.ZERO
+        }
+        val distance = maxOf(atrDistance, structuralDistance)
+        if (distance <= BigDecimal.ZERO) return null
+
+        val rawStop = if (long) position.entryPrice.subtract(distance) else position.entryPrice.add(distance)
+        if (rawStop <= BigDecimal.ZERO) return null
+        val stop = snap(rawStop, priceTick, if (long) RoundingMode.DOWN else RoundingMode.UP)
+        val actualRisk = position.entryPrice.subtract(stop).abs()
+        if (actualRisk <= BigDecimal.ZERO) return null
+
+        val targets = config.targetRMultiples.zip(config.targetClosePercents).map { (r, percent) ->
+            val raw = if (long) position.entryPrice.add(actualRisk.multiply(r))
+                else position.entryPrice.subtract(actualRisk.multiply(r))
+            if (raw <= BigDecimal.ZERO) return null
+            val rounded = snap(raw, priceTick, if (long) RoundingMode.DOWN else RoundingMode.UP)
+            ProfitTarget(rounded, percent)
+        }
+        return runCatching {
+            TradeProtectionPlan(
+                position = position,
+                initialStop = stop,
+                targets = targets,
+                breakEvenAtR = config.breakEvenAtR,
+                trailingAtrMultiple = config.trailingAtrMultiple,
+                quantityStep = quantityStep
+            )
+        }.getOrNull()
+    }
+
+    private fun snap(value: BigDecimal, tick: BigDecimal, mode: RoundingMode): BigDecimal =
+        value.divide(tick, 0, mode).multiply(tick)
+}

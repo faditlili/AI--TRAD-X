@@ -1,0 +1,38 @@
+package com.aitradx.trading
+
+import java.math.BigDecimal
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class AdaptiveExitPlanFactoryTest {
+    private fun n(s: String) = BigDecimal(s)
+
+    @Test fun longPlanUsesStructuralStopAndDistantStagedTargets() {
+        val position = ExactPosition("long", "BTCUSDT", PositionSide.LONG, n("0.5"), n("100"), 1)
+        val plan = AdaptiveExitPlanFactory.create(position, n("2"), n("95"), n("0.1"), n("0.001"))
+        assertNotNull(plan)
+        assertTrue(plan.initialStop < n("96.4"))
+        assertEquals(3, plan.targets.size)
+        assertTrue(plan.targets[0].price < plan.targets[1].price)
+        assertTrue(plan.targets[1].price < plan.targets[2].price)
+        assertEquals(n("80"), plan.targets.fold(BigDecimal.ZERO) { a, t -> a.add(t.closePercent) })
+    }
+
+    @Test fun shortPlanMirrorsStopAndTargets() {
+        val position = ExactPosition("short", "BTCUSDT", PositionSide.SHORT, n("0.5"), n("100"), 1)
+        val plan = AdaptiveExitPlanFactory.create(position, n("2"), n("104"), n("0.1"), n("0.001"))
+        assertNotNull(plan)
+        assertTrue(plan.initialStop > n("103.6"))
+        assertTrue(plan.targets[0].price > plan.targets[1].price)
+        assertTrue(plan.targets[1].price > plan.targets[2].price)
+    }
+
+    @Test fun invalidTickOrNonPositiveTargetsFailClosed() {
+        val position = ExactPosition("short", "BTCUSDT", PositionSide.SHORT, n("1"), n("1"), 1)
+        assertNull(AdaptiveExitPlanFactory.create(position, n("1"), null, n("0.01"), n("0.001")))
+        assertNull(AdaptiveExitPlanFactory.create(position, n("1"), null, n("0"), n("0.001")))
+    }
+}
