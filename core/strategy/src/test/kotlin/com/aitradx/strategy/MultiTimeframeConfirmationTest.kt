@@ -1,0 +1,62 @@
+package com.aitradx.strategy
+
+import com.aitradx.market.Candle
+import java.math.BigDecimal
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class MultiTimeframeConfirmationTest {
+    private fun candles(symbol: String, closeTime: Long) = (0 until 5).map { i ->
+        val price = 100.0 + i
+        Candle(symbol, "test", closeTime - (4 - i) * 60_000L - 59_999L,
+            closeTime - (4 - i) * 60_000L, price, price + 1, price - 1,
+            price, 100.0, true, "test")
+    }
+
+    private fun requirement(id: String, weight: String, age: Long) =
+        TimeframeRequirement(id, BigDecimal(weight), age)
+
+    private fun context(symbol: String, now: Long, direction: Direction) =
+        StrategyContext(symbol, candles(symbol, now - 1_000), now)
+
+    @Test fun agreesWhenAllTimeframesConfirmSameDirection() {
+        val strategy = Strategy { c ->
+            StrategyEvaluation("test", c.symbol, Direction.LONG_BIAS, 0.8, listOf("up"))
+        }
+        val engine = MultiTimeframeConfirmation(strategy)
+        val now = 1_000_000L
+        val result = engine.evaluate("BTCUSDT", listOf(
+            TimeframeInput(requirement("15m", "1", 120_000), context("BTCUSDT", now, Direction.LONG_BIAS)),
+            TimeframeInput(requirement("1h", "2", 300_000), context("BTCUSDT", now, Direction.LONG_BIAS))
+        ), now)
+        assertEquals(Direction.LONG_BIAS, result.direction)
+        assertTrue(result.agreement.compareTo(BigDecimal.ONE) == 0)
+    }
+
+    @Test fun rejectsStaleRequiredTimeframe() {
+        val strategy = Strategy { c -> StrategyEvaluation("test", c.symbol, Direction.LONG_BIAS, 0.9, emptyList()) }
+        val engine = MultiTimeframeConfirmation(strategy)
+        val now = 1_000_000L
+        val result = engine.evaluate("BTCUSDT", listOf(
+            TimeframeInput(requirement("15m", "1", 100), context("BTCUSDT", now, Direction.LONG_BIAS)),
+            TimeframeInput(requirement("1h", "2", 300_000), context("BTCUSDT", now, Direction.LONG_BIAS))
+        ), now)
+        assertEquals(Direction.NEUTRAL, result.direction)
+        assertTrue(result.reasons.any { it.contains("required timeframe unavailable") })
+    }
+
+    @Test fun rejectsHigherTimeframeConflict() {
+        val strategy = Strategy { c ->
+            val dir = if (c.candles.size == 5) Direction.SHORT_BIAS else Direction.LONG_BIAS
+            StrategyEvaluation("test", c.symbol, dir, 0.9, emptyList())
+        }
+        val engine = MultiTimeframeConfirmation(strategy)
+        val now = 1_000_000L
+        val result = engine.evaluate("BTCUSDT", listOf(
+            TimeframeInput(requirement("15m", "1", 120_000), context("BTCUSDT", now, Direction.LONG_BIAS)),
+            TimeframeInput(requirement("1h", "2", 300_000), context("BTCUSDT", now, Direction.SHORT_BIAS))
+        ), now)
+        assertEquals(Direction.NEUTRAL, result.direction)
+    }
+}
