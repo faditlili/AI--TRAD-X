@@ -8,4 +8,10 @@ class TokenBucketTest {
   assertTrue(bucket.tryAcquire()); assertTrue(bucket.tryAcquire()); assertFalse(bucket.tryAcquire())
   now=1000; assertTrue(bucket.tryAcquire())
  }
+ @Test fun retainsSubsecondRefillTime(){
+  var now=0L; val bucket=TokenBucket(2,1){now}
+  bucket.tryAcquire(); bucket.tryAcquire()
+  now=500; assertFalse(bucket.tryAcquire())
+  now=1000; assertTrue(bucket.tryAcquire())
+ }
 }
