@@ -5,11 +5,12 @@ plugins {
 }
 android {
  namespace="com.aitradx.app"
- compileSdk=35
+ compileSdk=37
  defaultConfig {
   applicationId="com.aitradx.app"
   minSdk=26
-  targetSdk=35
+  // Target 36 until Android 17/API 37 behavior-change and device tests pass.
+  targetSdk=36
   versionCode=1
   versionName="0.1.0"
  }
@@ -23,6 +24,8 @@ dependencies {
  implementation(project(":core:trading"))
  implementation(project(":core:ai"))
  implementation(project(":core:storage"))
+ implementation(project(":core:security"))
+ implementation(project(":core:device"))
  val composeBom=platform("androidx.compose:compose-bom:2026.09.00")
  implementation(composeBom)
  androidTestImplementation(composeBom)
