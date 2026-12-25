@@ -60,7 +60,10 @@ object AdaptiveExitPlanFactory {
 
         val rawStop = if (long) position.entryPrice.subtract(distance) else position.entryPrice.add(distance)
         if (rawStop <= BigDecimal.ZERO) return null
-        val stop = snap(rawStop, priceTick, if (long) RoundingMode.DOWN else RoundingMode.UP)
+        // Round the protective stop toward entry: never enlarge the modeled loss
+        // merely because the exchange tick size is coarse.
+        val stop = snap(rawStop, priceTick, if (long) RoundingMode.CEILING else RoundingMode.FLOOR)
+        if (if (long) stop >= position.entryPrice else stop <= position.entryPrice) return null
         val actualRisk = position.entryPrice.subtract(stop).abs()
         if (actualRisk <= BigDecimal.ZERO) return null
 
@@ -68,7 +71,9 @@ object AdaptiveExitPlanFactory {
             val raw = if (long) position.entryPrice.add(actualRisk.multiply(r))
                 else position.entryPrice.subtract(actualRisk.multiply(r))
             if (raw <= BigDecimal.ZERO) return null
-            val rounded = snap(raw, priceTick, if (long) RoundingMode.DOWN else RoundingMode.UP)
+            // Round profit targets away from entry so the configured R multiple
+            // is not silently reduced by tick quantization.
+            val rounded = snap(raw, priceTick, if (long) RoundingMode.CEILING else RoundingMode.FLOOR)
             ProfitTarget(rounded, percent)
         }
         val breakEvenRaw = if (long) {
@@ -78,7 +83,7 @@ object AdaptiveExitPlanFactory {
             position.entryPrice.multiply(BigDecimal.ONE.subtract(roundTripSideCost))
                 .divide(BigDecimal.ONE.add(roundTripSideCost), 34, RoundingMode.DOWN)
         }
-        val breakEvenStop = snap(breakEvenRaw, priceTick, if (long) RoundingMode.UP else RoundingMode.DOWN)
+        val breakEvenStop = snap(breakEvenRaw, priceTick, if (long) RoundingMode.CEILING else RoundingMode.FLOOR)
         return runCatching {
             TradeProtectionPlan(
                 position = position,
