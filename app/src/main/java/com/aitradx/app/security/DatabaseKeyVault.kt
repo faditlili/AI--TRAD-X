@@ -12,15 +12,18 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Wraps a random SQLCipher key with a non-exportable Android Keystore AES key.
- * The wrapped key is stored only under noBackupFilesDir. Corruption fails closed;
- * this class never silently creates a replacement key for an existing database.
- */
+/** Wraps a random SQLCipher key with a non-exportable Android Keystore AES key. */
 class DatabaseKeyVault(context:Context,private val alias:String="aitradx.db.wrap.v1") {
-    private val keyFile=AtomicFile(File(context.noBackupFilesDir,"aitradx/database-key.v1"))
+    private val appContext=context.applicationContext
+    private val keyFile=AtomicFile(File(appContext.noBackupFilesDir,"aitradx/database-key.v1"))
+    private val databaseFile=appContext.getDatabasePath("aitradx-encrypted.db")
+
     @Synchronized fun loadOrCreate():ByteArray {
+        keyFile.baseFile.parentFile?.mkdirs()
         if(keyFile.baseFile.exists()) return decrypt(keyFile.readFully())
+        check(!databaseFile.exists() || databaseFile.length()==0L) {
+            "encrypted database exists but its key envelope is missing; recovery required"
+        }
         val databaseKey=ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes)
         val wrapped=encrypt(databaseKey)
         val output=keyFile.startWrite()
@@ -33,8 +36,7 @@ class DatabaseKeyVault(context:Context,private val alias:String="aitradx.db.wrap
         val cipher=Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE,wrappingKey())
         val iv=cipher.iv
-        val body=cipher.doFinal(plain)
-        return byteArrayOf(FORMAT_VERSION.toByte())+iv+body
+        return byteArrayOf(FORMAT_VERSION.toByte())+iv+cipher.doFinal(plain)
     }
 
     private fun decrypt(envelope:ByteArray):ByteArray {
@@ -51,15 +53,13 @@ class DatabaseKeyVault(context:Context,private val alias:String="aitradx.db.wrap
         val store=KeyStore.getInstance(KEYSTORE).apply{load(null)}
         (store.getKey(alias,null) as? SecretKey)?.let{return it}
         val generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,KEYSTORE)
-        generator.init(
-            KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .setRandomizedEncryptionRequired(true)
-                .setUserAuthenticationRequired(false)
-                .build()
-        )
+        generator.init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setRandomizedEncryptionRequired(true)
+            .setUserAuthenticationRequired(false)
+            .build())
         return generator.generateKey()
     }
 
