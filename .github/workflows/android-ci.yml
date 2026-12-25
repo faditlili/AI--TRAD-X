@@ -22,7 +22,7 @@ jobs:
           # currently initializes SHA-1 and cannot fetch this repository.
           git init --object-format=sha256 "$GITHUB_WORKSPACE"
           git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $AUTH_HEADER" fetch --no-tags --depth=1 origin "$SOURCE_REF"
           git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
       - name: Set up JDK 17
