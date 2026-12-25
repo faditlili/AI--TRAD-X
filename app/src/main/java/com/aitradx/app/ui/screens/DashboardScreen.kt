@@ -27,7 +27,7 @@ import com.aitradx.app.ui.components.SectionHeader
    MetricCard("Market feeds","Offline","No provider connected",Modifier.weight(1f))
    MetricCard("Local models","0 loaded","GGUF / MLC",Modifier.weight(1f))
   }
-  DeviceHealthCard("Awaiting snapshot","Monitoring enabled","Not connected",Modifier.fillMaxWidth())
+  DeviceHealthCard("Awaiting snapshot","Monitoring enabled","Not connected",modifier=Modifier.fillMaxWidth())
   Text("Safety mode is active until market data, storage and security validation are complete.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
  }
 }
