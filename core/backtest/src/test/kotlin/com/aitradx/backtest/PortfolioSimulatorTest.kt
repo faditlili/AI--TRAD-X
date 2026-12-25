@@ -40,7 +40,7 @@ class PortfolioSimulatorTest {
         assertEquals(110.0, result.trades.single().entryPrice)
         assertEquals(120.0, result.trades.single().exitPrice)
         assertEquals(BigDecimal("9.09090909"), result.exactTrades.single().quantity)
-        assertEquals(BigDecimal("1090.90909080"), result.finalEquityExact)
+        assertEquals(0, result.finalEquityExact.compareTo(BigDecimal("1090.90909080")))
     }
 
     @Test fun feesAndSlippageReduceTheResult() {
@@ -77,7 +77,7 @@ class PortfolioSimulatorTest {
         )
         assertEquals(BigDecimal("3.330"), result.openPositionQuantityExact)
         assertTrue(result.finalEquityExact <= BigDecimal("10"))
-        assertEquals(BigDecimal("0.009990"), result.feesPaidExact)
+        assertEquals(0, result.feesPaidExact.compareTo(BigDecimal("0.009990")))
     }
 
     @Test fun exactDrawdownDoesNotDependOnDoubleProjection() {

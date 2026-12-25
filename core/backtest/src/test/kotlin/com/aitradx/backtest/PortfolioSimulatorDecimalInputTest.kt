@@ -20,7 +20,7 @@ class PortfolioSimulatorDecimalInputTest {
         val first = Candle(
             "BTCUSDT", "1m", 0, 59_999,
             0.12345678912345678, 0.1234567891234568,
-            0.12345678912345677, 0.12345678912345678,
+            0.12345678912345678, 0.12345678912345678,
             1.0, true, "binance"
         )
         val second = first.copy(

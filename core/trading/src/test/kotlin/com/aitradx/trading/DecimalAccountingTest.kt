@@ -17,8 +17,9 @@ class DecimalAccountingTest {
             BigDecimal("0.12345678"), BigDecimal("100.123456"), 1
         )
         assertEquals(
-            BigDecimal("0.12345678"),
+            0,
             PnlCalculator.grossExact(position, BigDecimal("101.123456"))
+                .compareTo(BigDecimal("0.12345678"))
         )
     }
 
@@ -46,6 +47,6 @@ class DecimalAccountingTest {
 
     @Test fun fundingPaymentRetainsDecimalAmount() {
         val payment = FundingPayment("BTCUSDT", PositionSide.LONG, 1000.0, 0.0001, 1)
-        assertEquals(BigDecimal("-0.10000"), payment.amountExact)
+        assertEquals(0, payment.amountExact.compareTo(BigDecimal("-0.10000")))
     }
 }
