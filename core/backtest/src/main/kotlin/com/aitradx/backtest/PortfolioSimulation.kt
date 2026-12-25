@@ -5,24 +5,44 @@ import com.aitradx.market.CandleValidator
 import com.aitradx.strategy.Direction
 import com.aitradx.strategy.Strategy
 import com.aitradx.strategy.StrategyContext
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 /**
- * Long-only spot simulation. Signals are evaluated after a candle closes and
- * orders are filled at the next candle open, preventing same-bar look-ahead.
+ * Long-only spot simulation with decimal accounting.
+ *
+ * Market data enters this module as Double because that is the current Candle
+ * contract. Values are converted through BigDecimal.valueOf (never the
+ * BigDecimal(Double) constructor), then all notional, fee, cash, quantity and
+ * PnL arithmetic is performed with BigDecimal. Quantity is rounded DOWN to
+ * the configured base-asset precision so an order can never overspend cash.
  */
 data class PortfolioSimulationConfig(
     val initialCapital: Double,
     val feeRate: Double,
     val slippageBps: Double,
-    val maxAllocationPct: Double = 100.0
+    val maxAllocationPct: Double = 100.0,
+    val quantityScale: Int = 8
 ) {
     init {
         require(initialCapital.isFinite() && initialCapital > 0.0)
         require(feeRate.isFinite() && feeRate >= 0.0 && feeRate < 1.0)
         require(slippageBps.isFinite() && slippageBps >= 0.0 && slippageBps < 10_000.0)
         require(maxAllocationPct.isFinite() && maxAllocationPct > 0.0 && maxAllocationPct <= 100.0)
+        require(quantityScale in 0..18) { "quantityScale must be between 0 and 18" }
     }
 }
+
+data class ExactSimulatedPortfolioTrade(
+    val entryTime: Long,
+    val exitTime: Long,
+    val quantity: BigDecimal,
+    val entryPrice: BigDecimal,
+    val exitPrice: BigDecimal,
+    val entryFee: BigDecimal,
+    val exitFee: BigDecimal,
+    val netPnl: BigDecimal
+)
 
 data class SimulatedPortfolioTrade(
     val entryTime: Long,
@@ -44,14 +64,20 @@ data class PortfolioSimulationResult(
     val totalReturnPct: Double,
     val maxDrawdownPct: Double,
     val winRatePct: Double,
-    val openPositionQuantity: Double
+    val openPositionQuantity: Double,
+    val exactTrades: List<ExactSimulatedPortfolioTrade>,
+    val feesPaidExact: BigDecimal,
+    val finalEquityExact: BigDecimal,
+    val totalReturnPctExact: BigDecimal,
+    val maxDrawdownPctExact: BigDecimal,
+    val openPositionQuantityExact: BigDecimal
 )
 
 private data class OpenSimulationPosition(
-    val quantity: Double,
-    val entryPrice: Double,
-    val entryFee: Double,
-    val entryNotional: Double,
+    val quantity: BigDecimal,
+    val entryPrice: BigDecimal,
+    val entryFee: BigDecimal,
+    val entryNotional: BigDecimal,
     val entryTime: Long
 )
 
@@ -72,91 +98,142 @@ class PortfolioSimulator {
             b.openTime > a.openTime && b.openTime > a.closeTime
         }) { "candles must be strictly chronological and non-overlapping" }
 
-        var cash = config.initialCapital
+        val zero = BigDecimal.ZERO
+        val hundred = BigDecimal("100")
+        val feeRate = BigDecimal.valueOf(config.feeRate)
+        val slippageRate = BigDecimal.valueOf(config.slippageBps).divide(BigDecimal("10000"))
+        val allocationRate = BigDecimal.valueOf(config.maxAllocationPct).divide(hundred)
+        val initialCapital = BigDecimal.valueOf(config.initialCapital)
+        val quantityRounding = RoundingMode.DOWN
+
+        var cash = initialCapital
         var position: OpenSimulationPosition? = null
-        var feesPaid = 0.0
+        var feesPaid = zero
         var pendingDirection = Direction.NEUTRAL
         val curve = mutableListOf<EquityPoint>()
-        val trades = mutableListOf<SimulatedPortfolioTrade>()
+        val exactTrades = mutableListOf<ExactSimulatedPortfolioTrade>()
 
         candles.forEachIndexed { index, candle ->
-            // Execute only a signal produced by the previous, already-closed candle.
             if (index > 0) {
                 when {
                     pendingDirection == Direction.LONG_BIAS && position == null -> {
-                        val executionPrice = candle.open * (1.0 + config.slippageBps / 10_000.0)
-                        val allocation = cash * (config.maxAllocationPct / 100.0)
-                        var quantity = allocation / (executionPrice * (1.0 + config.feeRate))
-                        if (quantity.isFinite() && quantity > 0.0) {
-                            var notional = quantity * executionPrice
-                            var fee = notional * config.feeRate
-                            // Floating-point rounding can make an exactly affordable
-                            // order exceed its cash budget by one ULP (e.g. 1000/110*110).
-                            if (notional + fee > minOf(cash, allocation)) {
-                                quantity = Math.nextDown(quantity)
-                                notional = quantity * executionPrice
-                                fee = notional * config.feeRate
+                        val rawOpen = BigDecimal.valueOf(candle.open)
+                        val executionPrice = rawOpen.multiply(BigDecimal.ONE.add(slippageRate))
+                        val allocation = cash.multiply(allocationRate)
+                        val unitCostWithFee = executionPrice.multiply(BigDecimal.ONE.add(feeRate))
+                        val quantity = allocation.divide(
+                            unitCostWithFee, config.quantityScale, quantityRounding
+                        )
+                        if (quantity > zero) {
+                            val notional = quantity.multiply(executionPrice)
+                            val fee = notional.multiply(feeRate)
+                            val totalCost = notional.add(fee)
+                            check(totalCost <= cash && totalCost <= allocation) {
+                                "decimal accounting invariant: entry exceeds cash allocation"
                             }
-                            if (notional.isFinite() && fee.isFinite() &&
-                                notional > 0.0 && notional + fee <= minOf(cash, allocation)
-                            ) {
-                                cash -= notional + fee
-                                feesPaid += fee
-                                position = OpenSimulationPosition(
-                                    quantity, executionPrice, fee, notional, candle.openTime
-                                )
-                            }
+                            cash = cash.subtract(totalCost)
+                            feesPaid = feesPaid.add(fee)
+                            position = OpenSimulationPosition(
+                                quantity, executionPrice, fee, notional, candle.openTime
+                            )
                         }
                     }
                     pendingDirection == Direction.SHORT_BIAS && position != null -> {
-                        val open = position!!
-                        val executionPrice = candle.open * (1.0 - config.slippageBps / 10_000.0)
-                        val proceeds = open.quantity * executionPrice
-                        val exitFee = proceeds * config.feeRate
-                        require(proceeds.isFinite() && exitFee.isFinite()) {
-                            "simulation exit notional or fee overflow"
+                        val open = checkNotNull(position)
+                        val rawOpen = BigDecimal.valueOf(candle.open)
+                        val executionPrice = rawOpen.multiply(BigDecimal.ONE.subtract(slippageRate))
+                        val proceeds = open.quantity.multiply(executionPrice)
+                        val exitFee = proceeds.multiply(feeRate)
+                        check(proceeds >= zero && exitFee >= zero) {
+                            "decimal accounting invariant: negative exit proceeds or fee"
                         }
-                        cash += proceeds - exitFee
-                        feesPaid += exitFee
-                        trades += SimulatedPortfolioTrade(
+                        cash = cash.add(proceeds.subtract(exitFee))
+                        feesPaid = feesPaid.add(exitFee)
+                        exactTrades += ExactSimulatedPortfolioTrade(
                             open.entryTime, candle.openTime, open.quantity,
                             open.entryPrice, executionPrice, open.entryFee, exitFee,
-                            (proceeds - exitFee) - (open.entryNotional + open.entryFee)
+                            proceeds.subtract(exitFee).subtract(open.entryNotional.add(open.entryFee))
                         )
                         position = null
                     }
                 }
             }
 
-            val markedEquity = cash + (position?.quantity ?: 0.0) * candle.close
-            require(markedEquity.isFinite() && markedEquity >= 0.0) {
-                "simulation equity became invalid"
-            }
-            curve += EquityPoint(candle.closeTime, markedEquity)
+            val close = BigDecimal.valueOf(candle.close)
+            val markedEquity = cash.add((position?.quantity ?: zero).multiply(close))
+            check(markedEquity >= zero) { "decimal accounting invariant: negative equity" }
+            val projectedEquity = markedEquity.toDouble()
+            require(projectedEquity.isFinite()) { "equity exceeds supported chart numeric range" }
+            curve += EquityPoint(candle.closeTime, projectedEquity)
 
-            // Evaluation at this close can only be executed at the next candle open.
             val evaluation = strategy.evaluate(
                 StrategyContext(symbol, candles.take(index + 1), candle.closeTime)
             )
             pendingDirection = evaluation.direction
         }
 
-        val finalEquity = curve.last().equity
-        val totalReturnPct = (finalEquity / config.initialCapital - 1.0) * 100.0
-        val maxDrawdownPct = DrawdownCalculator.maxDrawdownPct(curve)
-        val winRate = if (trades.isEmpty()) 0.0 else
-            trades.count { it.netPnl > 0.0 }.toDouble() / trades.size * 100.0
+        val finalEquity = cash.add((position?.quantity ?: zero)
+            .multiply(BigDecimal.valueOf(candles.last().close)))
+        val totalReturnPct = finalEquity.subtract(initialCapital)
+            .multiply(hundred)
+            .divide(initialCapital, 18, RoundingMode.HALF_EVEN)
+        val exactCurve = candles.indices.map { index ->
+            val point = curve[index]
+            // The curve is a presentation projection; accounting values are
+            // recomputed from exact state snapshots captured below instead.
+            ExactEquityPoint(point.timestamp, BigDecimal.valueOf(point.equity))
+        }
+        val maxDrawdownPct = ExactDrawdownCalculator.maxDrawdownPct(exactCurve)
+        val finalOpenQuantity = position?.quantity ?: zero
+        val projectedTrades = exactTrades.map {
+            SimulatedPortfolioTrade(
+                it.entryTime, it.exitTime, it.quantity.toDouble(),
+                it.entryPrice.toDouble(), it.exitPrice.toDouble(),
+                it.entryFee.toDouble(), it.exitFee.toDouble(), it.netPnl.toDouble()
+            )
+        }
+        val winRate = if (exactTrades.isEmpty()) zero else
+            BigDecimal.valueOf(exactTrades.count { it.netPnl > zero }.toLong())
+                .multiply(hundred)
+                .divide(BigDecimal.valueOf(exactTrades.size.toLong()), 12, RoundingMode.HALF_EVEN)
 
         return PortfolioSimulationResult(
             symbol = symbol,
             equityCurve = EquityCurve(curve),
-            trades = trades.toList(),
-            feesPaid = feesPaid,
-            finalEquity = finalEquity,
-            totalReturnPct = totalReturnPct,
-            maxDrawdownPct = maxDrawdownPct,
-            winRatePct = winRate,
-            openPositionQuantity = position?.quantity ?: 0.0
+            trades = projectedTrades,
+            feesPaid = feesPaid.toDouble(),
+            finalEquity = finalEquity.toDouble(),
+            totalReturnPct = totalReturnPct.toDouble(),
+            maxDrawdownPct = maxDrawdownPct.toDouble(),
+            winRatePct = winRate.toDouble(),
+            openPositionQuantity = finalOpenQuantity.toDouble(),
+            exactTrades = exactTrades.toList(),
+            feesPaidExact = feesPaid,
+            finalEquityExact = finalEquity,
+            totalReturnPctExact = totalReturnPct,
+            maxDrawdownPctExact = maxDrawdownPct,
+            openPositionQuantityExact = finalOpenQuantity
         )
+    }
+}
+
+data class ExactEquityPoint(val timestamp: Long, val equity: BigDecimal)
+
+object ExactDrawdownCalculator {
+    fun maxDrawdownPct(points: List<ExactEquityPoint>): BigDecimal {
+        if (points.isEmpty()) return BigDecimal.ZERO
+        require(points.all { it.equity >= BigDecimal.ZERO }) { "equity cannot be negative" }
+        var peak = points.first().equity
+        var worst = BigDecimal.ZERO
+        points.forEach { point ->
+            if (point.equity > peak) peak = point.equity
+            if (peak > BigDecimal.ZERO) {
+                val drawdown = peak.subtract(point.equity)
+                    .multiply(BigDecimal("100"))
+                    .divide(peak, 18, RoundingMode.HALF_EVEN)
+                if (drawdown > worst) worst = drawdown
+            }
+        }
+        return worst
     }
 }

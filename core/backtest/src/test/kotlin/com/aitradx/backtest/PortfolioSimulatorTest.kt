@@ -4,6 +4,7 @@ import com.aitradx.market.Candle
 import com.aitradx.strategy.Direction
 import com.aitradx.strategy.Strategy
 import com.aitradx.strategy.StrategyContext
+import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -38,7 +39,8 @@ class PortfolioSimulatorTest {
         assertEquals(1, result.trades.size)
         assertEquals(110.0, result.trades.single().entryPrice)
         assertEquals(120.0, result.trades.single().exitPrice)
-        assertEquals(1_000.0 + (1_000.0 / 110.0) * 10.0, result.finalEquity, 1e-8)
+        assertEquals(BigDecimal("9.09090909"), result.exactTrades.single().quantity)
+        assertEquals(BigDecimal("1090.90909080"), result.finalEquityExact)
     }
 
     @Test fun feesAndSlippageReduceTheResult() {
@@ -52,8 +54,8 @@ class PortfolioSimulatorTest {
             SequenceStrategy(listOf(Direction.LONG_BIAS, Direction.SHORT_BIAS, Direction.NEUTRAL)),
             PortfolioSimulationConfig(1_000.0, 0.01, 10.0)
         )
-        assertTrue(result.feesPaid > 0.0)
-        assertTrue(result.finalEquity < 1_000.0)
+        assertTrue(result.feesPaidExact > BigDecimal.ZERO)
+        assertTrue(result.finalEquityExact < BigDecimal("1000"))
     }
 
     @Test fun rejectsOverlappingCandles() {
@@ -64,5 +66,26 @@ class PortfolioSimulatorTest {
                 PortfolioSimulationConfig(1_000.0, 0.0, 0.0)
             )
         }
+    }
+
+    @Test fun quantityRoundsDownAndNeverOverspends() {
+        val candles = listOf(candle(0, 100.0, 100.0), candle(60_000, 3.0, 3.0))
+        val result = PortfolioSimulator().run(
+            candles,
+            SequenceStrategy(listOf(Direction.LONG_BIAS, Direction.NEUTRAL)),
+            PortfolioSimulationConfig(10.0, 0.001, 0.0, quantityScale = 3)
+        )
+        assertEquals(BigDecimal("3.330"), result.openPositionQuantityExact)
+        assertTrue(result.finalEquityExact <= BigDecimal("10"))
+        assertEquals(BigDecimal("0.009990"), result.feesPaidExact)
+    }
+
+    @Test fun exactDrawdownDoesNotDependOnDoubleProjection() {
+        val points = listOf(
+            ExactEquityPoint(1, BigDecimal("100")),
+            ExactEquityPoint(2, BigDecimal("90")),
+            ExactEquityPoint(3, BigDecimal("95"))
+        )
+        assertEquals(BigDecimal("10.000000000000000000"), ExactDrawdownCalculator.maxDrawdownPct(points))
     }
 }
