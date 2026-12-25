@@ -15,6 +15,7 @@ class AdaptiveExitPlanFactoryTest {
         val plan = AdaptiveExitPlanFactory.create(position, n("2"), n("95"), n("0.1"), n("0.001"))
         assertNotNull(plan)
         assertTrue(plan.initialStop < n("96.4"))
+        assertTrue(plan.breakEvenStopPrice!! > position.entryPrice)
         assertEquals(3, plan.targets.size)
         assertTrue(plan.targets[0].price < plan.targets[1].price)
         assertTrue(plan.targets[1].price < plan.targets[2].price)
@@ -26,6 +27,7 @@ class AdaptiveExitPlanFactoryTest {
         val plan = AdaptiveExitPlanFactory.create(position, n("2"), n("104"), n("0.1"), n("0.001"))
         assertNotNull(plan)
         assertTrue(plan.initialStop > n("103.6"))
+        assertTrue(plan.breakEvenStopPrice!! < position.entryPrice)
         assertTrue(plan.targets[0].price > plan.targets[1].price)
         assertTrue(plan.targets[1].price > plan.targets[2].price)
     }

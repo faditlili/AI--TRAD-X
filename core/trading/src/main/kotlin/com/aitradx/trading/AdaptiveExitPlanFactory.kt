@@ -37,9 +37,15 @@ object AdaptiveExitPlanFactory {
         structuralSwing: BigDecimal?,
         priceTick: BigDecimal,
         quantityStep: BigDecimal,
-        config: AdaptiveExitConfig = AdaptiveExitConfig()
+        config: AdaptiveExitConfig = AdaptiveExitConfig(),
+        feeRatePerSide: BigDecimal = BigDecimal.ZERO,
+        slippageBpsPerSide: BigDecimal = BigDecimal.ZERO
     ): TradeProtectionPlan? {
         if (atr <= BigDecimal.ZERO || priceTick <= BigDecimal.ZERO || quantityStep <= BigDecimal.ZERO) return null
+        if (feeRatePerSide < BigDecimal.ZERO || slippageBpsPerSide < BigDecimal.ZERO) return null
+        val slippageRate = slippageBpsPerSide.divide(BigDecimal("10000"), 34, RoundingMode.UP)
+        val roundTripSideCost = feeRatePerSide.add(slippageRate)
+        if (roundTripSideCost >= BigDecimal.ONE) return null
         if (structuralSwing != null && structuralSwing <= BigDecimal.ZERO) return null
         val long = position.side == PositionSide.LONG
         val atrDistance = atr.multiply(config.stopAtrMultiple)
@@ -65,6 +71,14 @@ object AdaptiveExitPlanFactory {
             val rounded = snap(raw, priceTick, if (long) RoundingMode.DOWN else RoundingMode.UP)
             ProfitTarget(rounded, percent)
         }
+        val breakEvenRaw = if (long) {
+            position.entryPrice.multiply(BigDecimal.ONE.add(roundTripSideCost))
+                .divide(BigDecimal.ONE.subtract(roundTripSideCost), 34, RoundingMode.UP)
+        } else {
+            position.entryPrice.multiply(BigDecimal.ONE.subtract(roundTripSideCost))
+                .divide(BigDecimal.ONE.add(roundTripSideCost), 34, RoundingMode.DOWN)
+        }
+        val breakEvenStop = snap(breakEvenRaw, priceTick, if (long) RoundingMode.UP else RoundingMode.DOWN)
         return runCatching {
             TradeProtectionPlan(
                 position = position,
@@ -72,7 +86,8 @@ object AdaptiveExitPlanFactory {
                 targets = targets,
                 breakEvenAtR = config.breakEvenAtR,
                 trailingAtrMultiple = config.trailingAtrMultiple,
-                quantityStep = quantityStep
+                quantityStep = quantityStep,
+                breakEvenStopPrice = breakEvenStop
             )
         }.getOrNull()
     }

@@ -28,7 +28,8 @@ data class TradeProtectionPlan(
     val targets: List<ProfitTarget>,
     val breakEvenAtR: BigDecimal = BigDecimal("1"),
     val trailingAtrMultiple: BigDecimal? = null,
-    val quantityStep: BigDecimal = BigDecimal("0.00000001")
+    val quantityStep: BigDecimal = BigDecimal("0.00000001"),
+    val breakEvenStopPrice: BigDecimal? = null
 ) {
     init {
         require(initialStop > BigDecimal.ZERO)
@@ -38,6 +39,11 @@ data class TradeProtectionPlan(
         require(targets.isNotEmpty())
         require(targets.fold(BigDecimal.ZERO) { total, target -> total.add(target.closePercent) } <= BigDecimal("100"))
         val isLong = position.side == PositionSide.LONG
+        if (breakEvenStopPrice != null) {
+            require(breakEvenStopPrice > BigDecimal.ZERO)
+            require(if (isLong) breakEvenStopPrice >= position.entryPrice else breakEvenStopPrice <= position.entryPrice)
+            require(if (isLong) breakEvenStopPrice < targets.first().price else breakEvenStopPrice > targets.first().price)
+        }
         require(if (isLong) initialStop < position.entryPrice else initialStop > position.entryPrice) {
             "initial stop must be on the loss side of entry"
         }
@@ -96,7 +102,7 @@ object TradeProtectionEngine {
         val stopTouched = if (long) low <= state.activeStop else high >= state.activeStop
         if (stopTouched) {
             val eventType = when {
-                state.activeStop == state.plan.position.entryPrice -> ProtectionEventType.BREAK_EVEN_STOP
+                state.activeStop == (state.plan.breakEvenStopPrice ?: state.plan.position.entryPrice) -> ProtectionEventType.BREAK_EVEN_STOP
                 state.activeStop != state.plan.initialStop -> ProtectionEventType.TRAILING_STOP
                 else -> ProtectionEventType.STOP_LOSS
             }
@@ -140,7 +146,7 @@ object TradeProtectionEngine {
             else next.plan.position.entryPrice.subtract(low)
         val breakEvenReached = favorableMove >= initialRisk.multiply(next.plan.breakEvenAtR)
         if (!next.breakEvenActivated && breakEvenReached) {
-            val improved = tighten(next.activeStop, next.plan.position.entryPrice, long)
+            val improved = tighten(next.activeStop, next.plan.breakEvenStopPrice ?: next.plan.position.entryPrice, long)
             if (improved != next.activeStop) {
                 next = next.copy(activeStop = improved, breakEvenActivated = true)
                 events += ProtectionEvent(ProtectionEventType.BREAK_EVEN_STOP, improved, next.remainingQuantity)
