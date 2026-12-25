@@ -29,6 +29,10 @@ object CandleValidator {
             }
         }
 
+        val rawDecimals = listOf(c.openDecimal, c.highDecimal, c.lowDecimal, c.closeDecimal, c.volumeDecimal)
+        if (rawDecimals.any { it != null } && rawDecimals.any { it == null }) {
+            add(DataViolation("decimalFields", "original decimal fields must be supplied together"))
+        }
         val o = exact("openDecimal", c.openDecimal)
         val h = exact("highDecimal", c.highDecimal)
         val l = exact("lowDecimal", c.lowDecimal)
