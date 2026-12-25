@@ -12,7 +12,7 @@ class AdaptiveExitPlanFactoryTest {
 
     @Test fun longPlanUsesStructuralStopAndDistantStagedTargets() {
         val position = ExactPosition("long", "BTCUSDT", PositionSide.LONG, n("0.5"), n("100"), 1)
-        val plan = AdaptiveExitPlanFactory.create(position, n("2"), n("95"), n("0.1"), n("0.001"))
+        val plan = AdaptiveExitPlanFactory.create(position, n("2"), n("95"), n("0.1"), n("0.001"), feeRatePerSide = n("0.001"), slippageBpsPerSide = n("5"))
         assertNotNull(plan)
         assertTrue(plan.initialStop < n("96.4"))
         assertTrue(plan.breakEvenStopPrice!! > position.entryPrice)
@@ -24,7 +24,7 @@ class AdaptiveExitPlanFactoryTest {
 
     @Test fun shortPlanMirrorsStopAndTargets() {
         val position = ExactPosition("short", "BTCUSDT", PositionSide.SHORT, n("0.5"), n("100"), 1)
-        val plan = AdaptiveExitPlanFactory.create(position, n("2"), n("104"), n("0.1"), n("0.001"))
+        val plan = AdaptiveExitPlanFactory.create(position, n("2"), n("104"), n("0.1"), n("0.001"), feeRatePerSide = n("0.001"), slippageBpsPerSide = n("5"))
         assertNotNull(plan)
         assertTrue(plan.initialStop > n("103.6"))
         assertTrue(plan.breakEvenStopPrice!! < position.entryPrice)
