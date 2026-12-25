@@ -3,7 +3,7 @@ package com.aitradx.app.data.local
 import android.content.Context
 import androidx.room3.Room
 import com.aitradx.app.security.DatabaseKeyVault
-import net.zetetic.database.sqlcipher.SQLCipherDriver
+import net.zetetic.database.sqlcipher.driver.SQLCipherDriver
 import java.io.Closeable
 
 class EncryptedDatabaseHandle internal constructor(
