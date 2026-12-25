@@ -19,7 +19,7 @@ jobs:
         run: |
           git init --object-format=sha256 "$GITHUB_WORKSPACE"
           git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\\n')"
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           if [ -n "$PR_NUMBER" ]; then
             git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $AUTH_HEADER" fetch --no-tags origin "refs/pull/$PR_NUMBER/merge:refs/remotes/pull/$PR_NUMBER/merge"
             git -C "$GITHUB_WORKSPACE" checkout --detach "refs/remotes/pull/$PR_NUMBER/merge"
