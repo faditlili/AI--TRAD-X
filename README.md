@@ -28,6 +28,10 @@ Android-first, local-first quantitative trading and market intelligence platform
 - `:core:storage` — persistence, audit and backup contracts.
 - `:core:security` — secret references, unlock policy and secure-storage contracts.
 - `:core:device` — device telemetry and resource-budget contracts.
+- `:core:strategy` — deterministic strategy evaluation.
+- `:core:backtest` — chronological replay and performance metrics.
+- `:core:model-runtime` — model verification, lifecycle and memory arbitration.
+- `:core:provider-gateway` — optional remote provider routing, quotas and circuit breaking.
 - `:core:security` — key management and secret-handling boundaries.
 - `:core:device` — Android network, memory and thermal observations.
 
@@ -60,10 +64,13 @@ The project is being established incrementally. Android SDK, Gradle wrapper, dep
 
 ## Android experience
 
-The UI is Compose-first with Material 3, adaptive layout dependencies, edge-to-edge rendering, system dynamic color, and a staged Android 17 migration. Security and native-device integration are first-class modules. See [Android experience](docs/ANDROID_EXPERIENCE.md), [device integration](docs/DEVICE_INTEGRATION.md), and [UI/security acceptance](docs/UI_SECURITY_ACCEPTANCE.md).
+The UI is Compose-first with Material 3 adaptive navigation, edge-to-edge rendering, system dynamic color, dedicated dashboard/markets/portfolio/AI/security screens, and a read-only home-screen widget. The local database uses Room 3 with SQLCipher page encryption; its random database key is wrapped by Android Keystore and stored under noBackupFilesDir. Public Binance market data has HTTPS REST and read-only WebSocket adapters. Security and native-device integration are first-class modules. See [Android experience](docs/ANDROID_EXPERIENCE.md), [device integration](docs/DEVICE_INTEGRATION.md), and [UI/security acceptance](docs/UI_SECURITY_ACCEPTANCE.md).
 
 ## Documentation
 
+- [Encrypted storage](docs/ENCRYPTED_STORAGE.md)
+- [Database lifecycle](docs/DATABASE_LIFECYCLE.md)
+- [Binance connectivity](docs/BINANCE_CONNECTIVITY.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security model](docs/SECURITY_MODEL.md)
 - [Data integrity](docs/DATA_INTEGRITY.md)
