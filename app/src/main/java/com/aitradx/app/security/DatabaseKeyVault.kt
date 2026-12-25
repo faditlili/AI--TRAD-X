@@ -2,9 +2,11 @@ package com.aitradx.app.security
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
+import java.security.KeyFactory
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -20,23 +22,30 @@ class DatabaseKeyVault(context:Context,private val alias:String="aitradx.db.wrap
 
     @Synchronized fun loadOrCreate():ByteArray {
         keyFile.baseFile.parentFile?.mkdirs()
-        if(keyFile.baseFile.exists()) return decrypt(keyFile.readFully())
+        val backupFile=File(keyFile.baseFile.path+".bak")
+        if(keyFile.baseFile.exists() || backupFile.exists()) return decrypt(keyFile.readFully())
         check(!databaseFile.exists() || databaseFile.length()==0L) {
             "encrypted database exists but its key envelope is missing; recovery required"
         }
         val databaseKey=ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes)
-        val wrapped=encrypt(databaseKey)
         val output=keyFile.startWrite()
-        try { output.write(wrapped); keyFile.finishWrite(output) }
+        try { output.write(encrypt(databaseKey)); keyFile.finishWrite(output) }
         catch(t:Throwable){ keyFile.failWrite(output); databaseKey.fill(0); throw t }
         return databaseKey
     }
 
+    fun isWrappingKeyHardwareBacked():Boolean? = runCatching {
+        val store=KeyStore.getInstance(KEYSTORE).apply{load(null)}
+        val key=store.getKey(alias,null) as? SecretKey ?: return null
+        val factory=KeyFactory.getInstance(key.algorithm,KEYSTORE)
+        val info=factory.getKeySpec(key,KeyInfo::class.java) as KeyInfo
+        info.isInsideSecureHardware
+    }.getOrNull()
+
     private fun encrypt(plain:ByteArray):ByteArray {
         val cipher=Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE,wrappingKey())
-        val iv=cipher.iv
-        return byteArrayOf(FORMAT_VERSION.toByte())+iv+cipher.doFinal(plain)
+        return byteArrayOf(FORMAT_VERSION.toByte())+cipher.iv+cipher.doFinal(plain)
     }
 
     private fun decrypt(envelope:ByteArray):ByteArray {
