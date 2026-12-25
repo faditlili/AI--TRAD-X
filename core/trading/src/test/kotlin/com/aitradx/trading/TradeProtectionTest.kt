@@ -28,7 +28,7 @@ class TradeProtectionTest {
         val first = TradeProtectionEngine.update(TradeProtectionState(longPlan()), n("106"), n("99"), n("104"), n("1"))
         assertEquals(n("0.750"), first.state.remainingQuantity)
         assertEquals(1, first.state.nextTargetIndex)
-        assertEquals(n("0.250"), first.events.single().quantity)
+        assertEquals(n("0.250"), first.events.single { it.type == ProtectionEventType.PARTIAL_TAKE_PROFIT }.quantity)
 
         val second = TradeProtectionEngine.update(first.state, n("111"), n("104"), n("109"), n("1"))
         assertEquals(n("0.500"), second.state.remainingQuantity)
