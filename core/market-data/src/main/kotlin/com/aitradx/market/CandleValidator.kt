@@ -3,7 +3,7 @@ data class DataViolation(val field:String,val reason:String)
 object CandleValidator {
  fun validate(c:Candle):List<DataViolation> = buildList {
   if(c.symbol.isBlank()) add(DataViolation("symbol","blank"))
-  if(c.interval.isBlank()) add(DataViolation("interval","blank"))
+  if(CandleInterval.fromWire(c.interval)==null) add(DataViolation("interval","unsupported interval"))
   if(c.openTime<0 || c.closeTime<c.openTime) add(DataViolation("time","invalid range"))
   val p=listOf(c.open,c.high,c.low,c.close)
   if(p.any{!it.isFinite() || it<=0.0}) add(DataViolation("ohlc","prices must be finite and positive"))
