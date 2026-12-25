@@ -8,7 +8,7 @@ permissions:
   security-events: write
 jobs:
   analyze:
-    name: Analyze Java (Kotlin extraction paused: upstream compiler support)
+    name: "Analyze Java (Kotlin extraction paused: upstream compiler support)"
     runs-on: ubuntu-latest
     # CodeQL 2.27.7 does not yet extract Kotlin 2.5.0. Keep Java analysis active
     # without masking the limitation; re-enable Kotlin after upstream support lands.
