@@ -23,7 +23,7 @@ class TrendContinuationStrategyTest {
     }
 
     @Test fun rejectsWeakOrConflictingMarketConditions() {
-        val strategy = TrendContinuationStrategy(minimumAdx = 99.9)
+        val strategy = TrendContinuationStrategy(minimumAbsoluteFlow = 0.99)
         val result = strategy.evaluate(StrategyContext("BTCUSDT", candles(true), 10_000_000))
         assertEquals(Direction.NEUTRAL, result.direction)
     }
