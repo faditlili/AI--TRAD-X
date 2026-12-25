@@ -10,7 +10,7 @@
   android:label="AI-TRAD-X"
   android:supportsRtl="true"
   android:theme="@android:style/Theme.Material.Light.NoActionBar">
-  <receiver android:name=".widgets.MarketSummaryWidgetProvider" android:exported="true">
+  <receiver android:name=".widgets.MarketSummaryWidgetProvider" android:exported="true" android:permission="android.permission.BIND_APPWIDGET">
    <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
    <meta-data android:name="android.appwidget.provider" android:resource="@xml/market_summary_widget_info"/>
   </receiver>
