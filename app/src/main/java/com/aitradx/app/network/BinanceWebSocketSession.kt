@@ -32,8 +32,7 @@ class BinanceWebSocketSession(
     @Synchronized fun connect() {
         if(socket!=null) return
         val stream="${symbol.value.lowercase()}@kline_${interval.wireValue}"
-        val url=HttpUrl.Builder().scheme("wss").host("stream.binance.com").port(9443)
-            .addPathSegment("ws").addPathSegment(stream).build()
+        val url="wss://stream.binance.com:9443/ws/$stream"
         val request=Request.Builder().url(url).build()
         val wsClient=client.newBuilder().readTimeout(0,TimeUnit.MILLISECONDS).callTimeout(0,TimeUnit.MILLISECONDS)
             .pingInterval(20,TimeUnit.SECONDS).build()
