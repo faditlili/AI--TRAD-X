@@ -33,6 +33,7 @@ class EncryptedDatabaseFactory(context:Context) {
             file.parentFile?.mkdirs()
             val db=Room.databaseBuilder(appContext,AiTradXDatabase::class.java,file.absolutePath)
                 .setDriver(driver)
+                .addMigrations(CandlePrecisionMigration.MIGRATION_1_2)
                 .build()
             return EncryptedDatabaseHandle(db,retainedKey)
         } catch(t:Throwable) {

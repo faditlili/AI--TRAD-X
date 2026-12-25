@@ -13,6 +13,6 @@ class RoomCandleStore(private val dao:MarketDao):HistoricalCandleStore {
   require(candles.all{CandleValidator.validate(it).isEmpty()}) { "invalid candle batch rejected" }
   dao.upsertCandles(candles.map{it.toEntity()})
  }
- private fun Candle.toEntity()=CandleEntity(symbol,interval,openTime,closeTime,open,high,low,close,volume,isClosed,source,System.currentTimeMillis())
- private fun CandleEntity.toDomain()=Candle(symbol,interval,openTime,closeTime,open,high,low,close,volume,isClosed,source)
+ private fun Candle.toEntity()=CandleEntity(symbol,interval,openTime,closeTime,open,high,low,close,volume,isClosed,source,System.currentTimeMillis(),openDecimal,highDecimal,lowDecimal,closeDecimal,volumeDecimal)
+ private fun CandleEntity.toDomain()=Candle(symbol,interval,openTime,closeTime,open,high,low,close,volume,isClosed,source,openDecimal,highDecimal,lowDecimal,closeDecimal,volumeDecimal)
 }
