@@ -111,6 +111,7 @@ class PortfolioSimulator {
         var feesPaid = zero
         var pendingDirection = Direction.NEUTRAL
         val curve = mutableListOf<EquityPoint>()
+        val exactCurve = mutableListOf<ExactEquityPoint>()
         val exactTrades = mutableListOf<ExactSimulatedPortfolioTrade>()
 
         candles.forEachIndexed { index, candle ->
@@ -165,6 +166,7 @@ class PortfolioSimulator {
             val projectedEquity = markedEquity.toDouble()
             require(projectedEquity.isFinite()) { "equity exceeds supported chart numeric range" }
             curve += EquityPoint(candle.closeTime, projectedEquity)
+            exactCurve += ExactEquityPoint(candle.closeTime, markedEquity)
 
             val evaluation = strategy.evaluate(
                 StrategyContext(symbol, candles.take(index + 1), candle.closeTime)
@@ -177,12 +179,6 @@ class PortfolioSimulator {
         val totalReturnPct = finalEquity.subtract(initialCapital)
             .multiply(hundred)
             .divide(initialCapital, 18, RoundingMode.HALF_EVEN)
-        val exactCurve = candles.indices.map { index ->
-            val point = curve[index]
-            // The curve is a presentation projection; accounting values are
-            // recomputed from exact state snapshots captured below instead.
-            ExactEquityPoint(point.timestamp, BigDecimal.valueOf(point.equity))
-        }
         val maxDrawdownPct = ExactDrawdownCalculator.maxDrawdownPct(exactCurve)
         val finalOpenQuantity = position?.quantity ?: zero
         val projectedTrades = exactTrades.map {
