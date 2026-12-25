@@ -53,7 +53,7 @@ dependencies {
  implementation("androidx.compose.material3.adaptive:adaptive-navigation:1.3.0")
  implementation("androidx.navigation3:navigation3-runtime:1.2.0")
  implementation("androidx.navigation3:navigation3-ui:1.2.0")
- implementation("androidx.core:core-ktx:1.17.0")
+ implementation("androidx.core:core-ktx:1.20.0")
  implementation("com.squareup.okhttp3:okhttp:5.5.1")
  implementation("androidx.room3:room3-runtime:3.0.3")
  implementation("net.zetetic:sqlcipher-android:4.22.0@aar")
