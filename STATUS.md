@@ -1,25 +1,33 @@
 # Repository status
 
-## Implemented in the foundation
-- Project README and safety principles.
-- Gradle multi-module settings.
-- Kotlin/JVM contracts for candle validation, integrity inspection, SMA, risk gate, paper orders, advisory AI and audit records.
-- Compose-first Android activity with Material 3, edge-to-edge and system dynamic color.
-- Initial security and device telemetry contracts.
-- Architecture, Android experience, security, device integration, data-integrity and risk-boundary documentation.
-- Android Gradle Plugin/Kotlin toolchain upgraded for Android 17 SDK compilation.
+## Verified repository contents
+- 321 tracked files in the Git tree at the last count.
+- New independent Android-first repository; no files from other repositories were modified.
+- Multi-module Gradle structure for Android, common, market data, quant, risk, trading, AI, storage, security, device, strategy, backtesting, model runtime and provider gateway.
+
+## Implemented foundations
+- Compose-first Material 3 adaptive navigation and dedicated app screens.
+- Dynamic system colors, edge-to-edge UI and a read-only launcher widget.
+- Android device telemetry and callback-based connectivity observation.
+- Android Keystore-wrapped random database key, SQLCipher 4.22.0 and Room 3.0.3 database.
+- Room entities/DAOs and repositories for candles, audit records and checkpoints.
+- Biometric-gated AES-GCM vault for protected secrets.
+- Binance public REST klines and read-only WebSocket kline client.
+- Candle integrity, backfill planning, indicators, strategies, risk gate, paper accounting and chronological replay foundations.
+- GitHub Actions build workflow, CodeQL workflow, secret scanning and Dependabot configuration.
 
 ## Build configuration
-- compileSdk 37; targetSdk 36 pending Android 17 behavior-change and device validation.
-- AGP 9.5.0; Gradle wrapper distribution configured for 9.6.0; JDK 17.
-- Compose BOM 2026.09.00; Material 3 and adaptive/navigation dependencies.
+- Kotlin 2.5.0, AGP 9.4.0, Gradle 9.6.0, JDK 17.
+- compileSdk 37; targetSdk 36 until API 37 behavior-change and device tests pass.
+- Compose BOM 2026.09.00, Material 3 adaptive 1.3.0.
+- Room 3.0.3, SQLCipher for Android 4.22.0, OkHttp 5.5.1.
 
-## Not verified
-- Gradle wrapper scripts/JAR are not yet committed.
-- Dependency resolution and compilation have not been run.
-- Unit and integration tests have not been executed.
-- Android installation, native model loading, biometric flows, encryption, thermal and memory behavior have not been tested on a physical device.
-- No exchange live-order integration exists.
+## Not yet verified
+- GitHub Actions build/test workflow has been triggered but no successful result has yet been confirmed.
+- Gradle wrapper scripts/JAR are not committed; CI installs Gradle 9.6.0 directly.
+- No physical-device installation, biometric lifecycle, encrypted database restore, native model inference, thermal or memory testing has been completed.
+- No Qwen/MLC/llama.cpp runtime adapters or live exchange order execution have been integrated yet.
+- The current backtest module performs validated chronological signal replay; it is not yet a full fill/fees/slippage portfolio simulator.
 
 ## Safety
-Live trading is not implemented. Risk defaults to disabled. AI remains advisory-only.
+Live trading is not implemented. Risk defaults to disabled. AI remains advisory-only. The current code is a substantial foundation, not a production-ready trading release.
