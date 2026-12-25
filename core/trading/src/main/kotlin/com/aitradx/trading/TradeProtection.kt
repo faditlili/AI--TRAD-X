@@ -83,11 +83,13 @@ object TradeProtectionEngine {
         high: BigDecimal,
         low: BigDecimal,
         close: BigDecimal,
-        atr: BigDecimal? = null
+        atr: BigDecimal? = null,
+        open: BigDecimal? = null
     ): ProtectionUpdate {
         require(high > BigDecimal.ZERO && low > BigDecimal.ZERO && close > BigDecimal.ZERO)
         require(high >= low && close >= low && close <= high)
         require(atr == null || atr > BigDecimal.ZERO)
+        require(open == null || (open > BigDecimal.ZERO && open >= low && open <= high))
         if (state.closed) return ProtectionUpdate(state, emptyList())
 
         val long = state.plan.position.side == PositionSide.LONG
@@ -98,7 +100,13 @@ object TradeProtectionEngine {
                 state.activeStop != state.plan.initialStop -> ProtectionEventType.TRAILING_STOP
                 else -> ProtectionEventType.STOP_LOSS
             }
-            val event = ProtectionEvent(eventType, state.activeStop, state.remainingQuantity)
+            val stopFill = when {
+                open == null -> state.activeStop
+                long && open < state.activeStop -> open
+                !long && open > state.activeStop -> open
+                else -> state.activeStop
+            }
+            val event = ProtectionEvent(eventType, stopFill, state.remainingQuantity)
             return ProtectionUpdate(state.copy(remainingQuantity = BigDecimal.ZERO, closed = true), listOf(event))
         }
 

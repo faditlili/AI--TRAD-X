@@ -57,6 +57,13 @@ class TradeProtectionTest {
         assertTrue(update.state.activeStop <= n("100"))
     }
 
+    @Test fun adverseGapFillsAtWorseOpeningPriceRatherThanIdealStop() {
+        val state = TradeProtectionState(longPlan())
+        val update = TradeProtectionEngine.update(state, n("98"), n("90"), n("92"), open = n("92"))
+        assertEquals(n("92"), update.events.single().price)
+        assertTrue(update.state.closed)
+    }
+
     @Test fun targetPercentagesCannotExceedWholePosition() {
         val invalid = runCatching {
             TradeProtectionPlan(
