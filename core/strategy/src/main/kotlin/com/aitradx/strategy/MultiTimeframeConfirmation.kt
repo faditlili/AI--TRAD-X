@@ -60,10 +60,13 @@ class MultiTimeframeConfirmation(
         nowMillis: Long
     ): MultiTimeframeDecision {
         require(symbol.isNotBlank() && nowMillis >= 0)
+        require(inputs.map { it.requirement.id }.distinct().size == inputs.size) { "timeframe ids must be unique" }
         val evidence = inputs.map { input ->
             val req = input.requirement
             val ctx = input.context
-            val closed = ctx.candles.filter { it.isClosed }.sortedBy { it.closeTime }
+            val rawClosed = ctx.candles.filter { it.isClosed }
+            val monotonic = rawClosed.zipWithNext().all { (a, b) -> b.closeTime > a.closeTime }
+            val closed = rawClosed.sortedBy { it.closeTime }
             val latest = closed.lastOrNull()
             val invalid = when {
                 ctx.symbol != symbol -> "symbol mismatch"
@@ -72,7 +75,7 @@ class MultiTimeframeConfirmation(
                 latest.symbol != symbol -> "candle symbol mismatch"
                 latest.closeTime > nowMillis -> "future candle"
                 nowMillis - latest.closeTime > req.maximumDataAgeMillis -> "stale timeframe data"
-                closed.zipWithNext().any { (a, b) -> b.closeTime <= a.closeTime } -> "non-monotonic candles"
+                !monotonic -> "non-monotonic candles"
                 else -> null
             }
             if (invalid != null) {
