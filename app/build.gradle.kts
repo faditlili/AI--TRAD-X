@@ -6,11 +6,11 @@ plugins {
 }
 android {
  namespace="com.aitradx.app"
- compileSdk=37
+ compileSdk=36
  defaultConfig {
   applicationId="com.aitradx.app"
   minSdk=26
-  // Target 36 until Android 17/API 37 behavior-change and device tests pass.
+  // Keep compile and target APIs aligned with the SDK packages available in CI.
   targetSdk=36
   versionCode=1
   versionName="0.1.0"
