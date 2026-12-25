@@ -5,12 +5,11 @@ plugins {
 }
 android {
  namespace="com.aitradx.app"
- compileSdk=37
+ compileSdk=36
  defaultConfig {
   applicationId="com.aitradx.app"
   minSdk=26
-  // compileSdk follows the newest AndroidX AAR metadata requirement.
-  // Keep targetSdk unchanged to avoid opting into new runtime behavior.
+  // Keep targetSdk unchanged until runtime behavior is validated.
   targetSdk=36
   versionCode=1
   versionName="0.1.0"
