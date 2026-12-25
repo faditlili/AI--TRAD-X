@@ -21,7 +21,7 @@ data class AdaptiveExitConfig(
         require(targetRMultiples.all { it > BigDecimal.ZERO })
         require(targetRMultiples.zipWithNext().all { (a, b) -> a < b })
         require(targetClosePercents.all { it > BigDecimal.ZERO && it <= BigDecimal("100") })
-        require(targetClosePercents.fold(BigDecimal.ZERO, BigDecimal::add) <= BigDecimal("100"))
+        require(targetClosePercents.fold(BigDecimal.ZERO) { total, value -> total.add(value) } <= BigDecimal("100"))
     }
 }
 
