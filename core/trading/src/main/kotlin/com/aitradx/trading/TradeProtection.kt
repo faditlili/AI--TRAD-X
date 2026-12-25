@@ -62,12 +62,16 @@ data class TradeProtectionState(
     val remainingQuantity: BigDecimal = plan.position.quantity,
     val nextTargetIndex: Int = 0,
     val breakEvenActivated: Boolean = false,
-    val closed: Boolean = false
+    val closed: Boolean = false,
+    val bestPriceSinceEntry: BigDecimal = plan.position.entryPrice
 ) {
     init {
         require(activeStop > BigDecimal.ZERO)
         require(remainingQuantity >= BigDecimal.ZERO && remainingQuantity <= plan.position.quantity)
         require(nextTargetIndex in 0..plan.targets.size)
+        require(bestPriceSinceEntry > BigDecimal.ZERO)
+        require(if (plan.position.side == PositionSide.LONG) bestPriceSinceEntry >= plan.position.entryPrice
+            else bestPriceSinceEntry <= plan.position.entryPrice)
         require(!closed || remainingQuantity.compareTo(BigDecimal.ZERO) == 0)
     }
 }
@@ -153,10 +157,12 @@ object TradeProtectionEngine {
             }
         }
 
+        val bestExtreme = if (long) maxOf(next.bestPriceSinceEntry, high) else minOf(next.bestPriceSinceEntry, low)
+        next = next.copy(bestPriceSinceEntry = bestExtreme)
         val multiple = next.plan.trailingAtrMultiple
         if (multiple != null && atr != null && next.remainingQuantity > BigDecimal.ZERO) {
-            val candidate = if (long) close.subtract(atr.multiply(multiple))
-                else close.add(atr.multiply(multiple))
+            val candidate = if (long) bestExtreme.subtract(atr.multiply(multiple))
+                else bestExtreme.add(atr.multiply(multiple))
             val improved = tighten(next.activeStop, candidate, long)
             if (improved != next.activeStop) {
                 next = next.copy(activeStop = improved)

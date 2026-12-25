@@ -57,6 +57,15 @@ class TradeProtectionTest {
         assertTrue(update.state.activeStop <= n("100"))
     }
 
+    @Test fun trailingStopUsesBestFavorableExtremeAndNeverLoosens() {
+        val state = TradeProtectionState(longPlan())
+        val first = TradeProtectionEngine.update(state, n("110"), n("101"), n("105"), n("2"))
+        assertEquals(n("110"), first.state.bestPriceSinceEntry)
+        assertTrue(first.state.activeStop >= n("106"))
+        val second = TradeProtectionEngine.update(first.state, n("109"), n("104"), n("105"), n("2"))
+        assertTrue(second.state.activeStop >= first.state.activeStop)
+    }
+
     @Test fun adverseGapFillsAtWorseOpeningPriceRatherThanIdealStop() {
         val state = TradeProtectionState(longPlan())
         val update = TradeProtectionEngine.update(state, n("98"), n("90"), n("92"), open = n("92"))
