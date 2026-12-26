@@ -157,10 +157,10 @@ class ProviderExecutionCoordinatorTest {
             listOf(health, secondHealth), emptyMap(), repeatSafe = true, nowMillis = { 100 },
             quotaPolicies = exhaustedPolicies
         )
-        assertIs<ProviderExecutionResult.Failure>(result)
-        assertIs<ProviderQuotaExceededException>((result as ProviderExecutionResult.Failure).cause)
-        assertEquals(listOf("p1", "p2"), result.attemptedProviderIds)
-        assertEquals(1, result.fallbacksUsed)
+        val failure = assertIs<ProviderExecutionResult.Failure>(result)
+        assertIs<ProviderQuotaExceededException>(failure.cause)
+        assertEquals(listOf("p1", "p2"), failure.attemptedProviderIds)
+        assertEquals(1, failure.fallbacksUsed)
         assertEquals(0, calls)
     }
 
