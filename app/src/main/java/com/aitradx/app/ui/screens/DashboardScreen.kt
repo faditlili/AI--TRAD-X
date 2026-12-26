@@ -23,7 +23,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.aitradx.app.AiTradXApplication
-import com.aitradx.app.data.MarketIntelligenceRepository
+import com.aitradx.app.data.MarketWatchlistRepository
+import com.aitradx.app.data.MarketWatchlistSnapshot
 import com.aitradx.app.device.AndroidDeviceMonitor
 import com.aitradx.app.ui.components.AIAdvisoryCard
 import com.aitradx.app.ui.components.DeviceHealthCard
@@ -35,8 +36,6 @@ import com.aitradx.device.DeviceSnapshot
 import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.strategy.MarketIntelligenceSnapshot
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 
 private const val DEVICE_REFRESH_INTERVAL_MILLIS = 15_000L
 private const val MARKET_REFRESH_INTERVAL_MILLIS = 60_000L
@@ -47,7 +46,7 @@ fun DashboardScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
     val marketRepository = remember(context) {
-        MarketIntelligenceRepositoryProvider(context.applicationContext as AiTradXApplication)
+        MarketWatchlistRepository(context.applicationContext as AiTradXApplication)
     }
     val deviceSnapshot by produceState<DeviceSnapshot?>(
         initialValue = null, key1 = deviceMonitor, key2 = lifecycleOwner
@@ -59,7 +58,7 @@ fun DashboardScreen() {
             }
         }
     }
-    val marketSnapshot by produceState<MarketIntelligenceSnapshot?>(
+    val marketSnapshot by produceState<MarketWatchlistSnapshot?>(
         initialValue = null, key1 = marketRepository, key2 = lifecycleOwner
     ) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -70,12 +69,13 @@ fun DashboardScreen() {
         }
     }
 
-    val ready = marketSnapshot?.status == AnalysisDataStatus.READY
-    val regime = marketSnapshot?.regime?.regime?.takeIf { ready }?.name?.replace('_', ' ')
-    val atrPercent = marketSnapshot?.indicators?.firstOrNull { it.name == "ATR_PERCENT" }?.value
+    val primaryMarket = marketSnapshot?.instruments?.firstOrNull { it.symbol == "BTCUSDT" }?.analysis
+    val ready = primaryMarket?.status == AnalysisDataStatus.READY
+    val regime = primaryMarket?.regime?.regime?.takeIf { ready }?.name?.replace('_', ' ')
+    val atrPercent = primaryMarket?.indicators?.firstOrNull { it.name == "ATR_PERCENT" }?.value
     val volatility = atrPercent?.let { "%.2f%% ATR".format(java.util.Locale.US, it) }
-    val coverage = marketSnapshot?.let { "${it.candleCount}/240 candles" }?.takeIf { ready }
-    val signal = marketSnapshot?.confluence
+    val coverage = primaryMarket?.let { "${it.candleCount}/120 candles" }?.takeIf { ready }
+    val signal = primaryMarket?.confluence
     val signalText = when {
         !ready -> "Waiting for verified market history."
         signal?.direction == com.aitradx.strategy.Direction.NEUTRAL ->
@@ -102,13 +102,13 @@ fun DashboardScreen() {
         SectionHeader("Market pulse")
         ProVitalIndicatorsCard(
             regime = regime,
-            breadth = null,
+            breadth = marketSnapshot?.breadthLabel,
             volatility = volatility,
             coverage = coverage,
             dataStatus = when {
                 ready -> "VERIFIED · BTCUSDT"
-                marketSnapshot?.status == AnalysisDataStatus.STALE -> "STALE DATA"
-                marketSnapshot?.status == AnalysisDataStatus.INVALID -> "DATA REJECTED"
+                primaryMarket?.status == AnalysisDataStatus.STALE -> "STALE DATA"
+                primaryMarket?.status == AnalysisDataStatus.INVALID -> "DATA REJECTED"
                 else -> "AWAITING VERIFIED FEED"
             },
             modifier = Modifier.fillMaxWidth()
@@ -123,13 +123,13 @@ fun DashboardScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MetricCard(
                 "RSI · 14",
-                indicatorValue(marketSnapshot, "RSI_14"),
+                indicatorValue(primaryMarket, "RSI_14"),
                 "Wilder momentum",
                 Modifier.weight(1f)
             )
             MetricCard(
                 "ADX · 14",
-                indicatorValue(marketSnapshot, "ADX_14"),
+                indicatorValue(primaryMarket, "ADX_14"),
                 "Trend strength",
                 Modifier.weight(1f)
             )
@@ -137,13 +137,13 @@ fun DashboardScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MetricCard(
                 "MACD histogram",
-                marketSnapshot?.macdHistogram?.let { "%.4f".format(java.util.Locale.US, it) } ?: "—",
+                primaryMarket?.macdHistogram?.let { "%.4f".format(java.util.Locale.US, it) } ?: "—",
                 "12 / 26 / 9",
                 Modifier.weight(1f)
             )
             MetricCard(
                 "VWAP",
-                indicatorValue(marketSnapshot, "VWAP"),
+                indicatorValue(primaryMarket, "VWAP"),
                 "Volume weighted",
                 Modifier.weight(1f)
             )
@@ -154,7 +154,7 @@ fun DashboardScreen() {
             MetricCard(
                 "Market feed",
                 if (ready) "Connected" else "Unavailable",
-                marketSnapshot?.let { it.status.name } ?: "No verified snapshot",
+                primaryMarket?.let { it.status.name } ?: "No verified snapshot",
                 Modifier.weight(1f)
             )
             MetricCard("Local models", "Not reported", "Runtime state not connected", Modifier.weight(1f))
@@ -174,19 +174,6 @@ fun DashboardScreen() {
 private fun indicatorValue(snapshot: MarketIntelligenceSnapshot?, name: String): String =
     snapshot?.indicators?.firstOrNull { it.name == name }?.value
         ?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"
-
-private class MarketIntelligenceRepositoryProvider(application: AiTradXApplication) {
-    private val database = application.database()
-    @Volatile private var repository: MarketIntelligenceRepository? = null
-
-    suspend fun refresh(): MarketIntelligenceSnapshot {
-        val db = withContext(Dispatchers.IO) { database.get() }
-        val sharedRepository = repository ?: synchronized(this) {
-            repository ?: MarketIntelligenceRepository(db).also { repository = it }
-        }
-        return sharedRepository.refresh()
-    }
-}
 
 private fun DeviceSnapshot.memorySummary(): String {
     val available = availableMemoryBytes ?: return "Unavailable"
