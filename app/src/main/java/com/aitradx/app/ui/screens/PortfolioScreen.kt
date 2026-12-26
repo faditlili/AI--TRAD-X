@@ -27,6 +27,7 @@ import com.aitradx.app.ui.components.LoadingState
 import com.aitradx.app.ui.components.RiskStatusCard
 import com.aitradx.app.ui.components.SectionHeader
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 private const val PAPER_LEDGER_REFRESH_MILLIS = 15_000L
 
