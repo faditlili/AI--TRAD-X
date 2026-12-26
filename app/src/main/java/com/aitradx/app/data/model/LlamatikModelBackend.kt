@@ -51,8 +51,15 @@ internal class LlamatikModelBackend(
         check(!loaded) { "native model is already loaded" }
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         inference.configure(512, contextLength, threads, batchSize, gpuLayers)
-        check(inference.load(model.absolutePath)) { "Llamatik native model initialization failed" }
-        loaded = true
+        try {
+            check(inference.load(model.absolutePath)) { "Llamatik native model initialization failed" }
+            loaded = true
+        } catch (failure: Throwable) {
+            // Native initialization can allocate resources before returning false or throwing.
+            // Always release a partially initialized llama.cpp context before propagating failure.
+            runCatching { inference.shutdown() }
+            throw failure
+        }
     }
 
     @Synchronized

@@ -11,11 +11,16 @@ class LlamatikModelBackendTest {
         var configuredMaxTokens = 0; var contextLength = 0; var threads = 0
         var batchSize = 0; var gpuLayers = -1; var loadedPath: String? = null
         var generatedPrompt: String? = null; var shutdownCount = 0; var loadResult = true
+        var loadFailure: RuntimeException? = null
         override fun configure(maxTokens: Int, contextLength: Int, threads: Int, batchSize: Int, gpuLayers: Int) {
             configuredMaxTokens = maxTokens; this.contextLength = contextLength; this.threads = threads
             this.batchSize = batchSize; this.gpuLayers = gpuLayers
         }
-        override fun load(modelPath: String): Boolean { loadedPath = modelPath; return loadResult }
+        override fun load(modelPath: String): Boolean {
+            loadedPath = modelPath
+            loadFailure?.let { throw it }
+            return loadResult
+        }
         override fun generate(prompt: String): String { generatedPrompt = prompt; return "ok" }
         override fun shutdown() { shutdownCount++ }
     }
@@ -43,7 +48,19 @@ class LlamatikModelBackendTest {
             catch (_: IllegalStateException) { }
             try { backend.generate("test", 8); fail("generation must not run after failed load") }
             catch (_: IllegalStateException) { }
-            backend.unload(); assertEquals(0, fake.shutdownCount)
+            backend.unload(); assertEquals(1, fake.shutdownCount)
+        } finally { file.delete() }
+    }
+
+    @Test fun releasesNativeResourcesWhenInitializationThrows() {
+        val file = File.createTempFile("model", ".gguf").apply { writeText("fixture") }
+        try {
+            val fake = FakeInference().apply { loadFailure = IllegalStateException("native init threw") }
+            val backend = LlamatikModelBackend(fake)
+            try { backend.load(artifact(file), 1024L); fail("native initialization exception must propagate") }
+            catch (_: IllegalStateException) { }
+            backend.unload()
+            assertEquals(1, fake.shutdownCount)
         } finally { file.delete() }
     }
 

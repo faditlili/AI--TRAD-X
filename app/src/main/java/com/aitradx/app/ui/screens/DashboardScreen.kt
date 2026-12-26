@@ -151,6 +151,22 @@ fun DashboardScreen() {
                     }
                 ),
                 VitalLight(
+                    id = "risk-analytics",
+                    title = "Cross-asset risk",
+                    state = when {
+                        marketSnapshot?.crossAssetRisk == null -> VitalLightState.UNKNOWN
+                        marketSnapshot!!.crossAssetRisk!!.symbols.size < MarketWatchlistSnapshot.MINIMUM_BREADTH_COVERAGE -> VitalLightState.DEGRADED
+                        marketSnapshot!!.crossAssetRisk!!.observationsBySymbol.values.count { it >= 20 } < MarketWatchlistSnapshot.MINIMUM_BREADTH_COVERAGE -> VitalLightState.DEGRADED
+                        else -> VitalLightState.HEALTHY
+                    },
+                    detail = marketSnapshot?.crossAssetRisk?.let { risk ->
+                        val readySymbols = risk.observationsBySymbol.values.count { it >= 20 }
+                        "Cross-asset correlation, beta and volatility analytics use aligned closed-candle returns. " +
+                            "$readySymbols of ${risk.symbols.size} instruments have at least 20 valid return observations; " +
+                            "snapshot timestamp ${risk.asOfTimestamp}."
+                    } ?: "Cross-asset risk analytics are waiting for at least three instruments with sufficient aligned closed-candle history."
+                ),
+                VitalLight(
                     id = "models",
                     title = "Local models",
                     state = when (modelRuntimeState.phase) {

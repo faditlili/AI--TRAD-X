@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
  * Explicitly user-started market-data foreground service.
@@ -138,7 +139,7 @@ class MarketStreamForegroundService : Service() {
         mutableRunning.value = false
         streamHealthJob?.cancel()
         val controller = (application as AiTradXApplication).marketStreamController
-        controller.stopImmediately()
+        runCatching { runBlocking(Dispatchers.IO) { controller.stop() } }
         mutableHealth.value = MarketStreamHealth(phase = MarketStreamPhase.OFFLINE)
         serviceScope.cancel()
         super.onDestroy()

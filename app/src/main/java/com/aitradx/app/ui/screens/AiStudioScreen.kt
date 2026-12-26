@@ -62,7 +62,7 @@ fun AiStudioScreen() {
                 try {
                     repository.importGguf(uri)
                     models = repository.list()
-                    status = "Import verified: GGUF structure and SHA-256. Native inference is not installed."
+                    status = "Import verified: GGUF structure and SHA-256. The model is stored locally and is not loaded until you select Load."
                 } catch (failure: Exception) {
                     status = failure.message ?: "Model import failed"
                 } finally {

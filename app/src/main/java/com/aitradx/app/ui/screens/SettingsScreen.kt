@@ -10,14 +10,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,42 +26,15 @@ import com.aitradx.app.device.NetworkStateListener
 import com.aitradx.app.service.MarketStreamForegroundService
 import com.aitradx.app.ui.components.DeviceHealthCard
 import com.aitradx.app.ui.components.SecurityStatusCard
-import com.aitradx.device.DeviceSnapshot
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen() {
     val context = LocalContext.current
-    val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
-    var snapshot by remember { mutableStateOf<DeviceSnapshot?>(null) }
-    LaunchedEffect(deviceMonitor) {
-        snapshot = withContext(Dispatchers.IO) { runCatching { deviceMonitor.capture() }.getOrNull() }
-    }
+    val snapshot = remember(context) { AndroidDeviceMonitor(context).capture() }
     val serviceRunning by MarketStreamForegroundService.running.collectAsStateWithLifecycle()
     val streamHealth by MarketStreamForegroundService.health.collectAsStateWithLifecycle()
     var networkLabel by remember { mutableStateOf("Checking") }
     var validated by remember { mutableStateOf(false) }
-    var notificationPermissionDenied by remember { mutableStateOf(false) }
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        notificationPermissionDenied = !granted
-        if (granted) MarketStreamForegroundService.start(context)
-    }
-    fun startFeed() {
-        if (Build.VERSION.SDK_INT < 33 ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionDenied = false
-            MarketStreamForegroundService.start(context)
-        } else if (notificationPermissionDenied) {
-            // The user has already declined the prompt; allow an informed explicit start.
-            MarketStreamForegroundService.start(context)
-        } else {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
     val observer = remember(context) {
         AndroidConnectivityObserver(context, NetworkStateListener { transports, isValidated ->
             networkLabel = if (transports.isEmpty()) "No active network" else transports.joinToString { it.name }
@@ -80,8 +46,8 @@ fun SettingsScreen() {
         onDispose { observer.stop() }
     }
 
-    val memory = snapshot?.availableMemoryBytes?.let { "${it / (1024 * 1024)} MB free" } ?: "Reading device status…"
-    val thermal = when (snapshot?.thermalStatus) {
+    val memory = snapshot.availableMemoryBytes?.let { "${it / (1024 * 1024)} MB free" } ?: "Unknown"
+    val thermal = when (snapshot.thermalStatus) {
         null -> "Unavailable"
         0 -> "Normal"
         1 -> "Light"
@@ -91,7 +57,7 @@ fun SettingsScreen() {
         5 -> "Emergency"
         else -> "Shutdown"
     }
-    val battery = snapshot?.batteryPercent?.let { "$it%" } ?: "Unknown"
+    val battery = snapshot.batteryPercent?.let { "$it%" } ?: "Unknown"
 
     Column(
         Modifier.fillMaxSize().padding(20.dp),
@@ -119,7 +85,7 @@ fun SettingsScreen() {
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                onClick = { startFeed() },
+                onClick = { MarketStreamForegroundService.start(context) },
                 enabled = !serviceRunning
             ) { Text("Start background feed") }
             OutlinedButton(
@@ -127,15 +93,8 @@ fun SettingsScreen() {
                 enabled = serviceRunning
             ) { Text("Stop") }
         }
-        if (notificationPermissionDenied) {
-            Text(
-                "Notification permission was denied. Android may still run the foreground service, but its notification may not appear in the notification drawer. You can enable notifications in system settings.",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
         Text(
-            "The feed uses an ongoing Android notification. On Android 15 and later, data-sync foreground services have a six-hour limit per 24-hour period. Android and device manufacturers may impose additional background limits; this is not guaranteed 24/7 operation.",
+            "The feed uses an ongoing Android notification. Android and device manufacturers may still limit background work; on Android 15, data-sync foreground services have a six-hour limit per 24-hour period. This is not guaranteed 24/7 operation.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
