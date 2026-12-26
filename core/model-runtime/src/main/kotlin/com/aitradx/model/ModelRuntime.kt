@@ -4,7 +4,11 @@ import com.aitradx.device.DeviceSnapshot
 import com.aitradx.device.ModelSchedulingPolicy
 import com.aitradx.device.PowerBudget
 import com.aitradx.device.RuntimeBudget
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
+/** Serializes backend access and publishes lifecycle telemetry to observers. */
 class ModelRuntime(
     private val backends: Map<ModelFormat, ModelBackend>,
     private val artifactStager: VerifiedFileArtifactStager,
@@ -13,6 +17,10 @@ class ModelRuntime(
 ) {
     private var active: ModelArtifact? = null
     private var activeBudgetBytes: Long? = null
+    private val mutableState = MutableStateFlow(
+        ModelRuntimeState(null, 0L, false, null)
+    )
+    val state: StateFlow<ModelRuntimeState> = mutableState.asStateFlow()
 
     init {
         require(backends.all { (format, backend) -> format == backend.format }) {
@@ -20,30 +28,30 @@ class ModelRuntime(
         }
     }
 
-    /**
-     * Compatibility path for callers with a raw memory observation.
-     * New Android call sites should use the DeviceSnapshot overload so thermal,
-     * battery-saver and conservative runtime-budget gates are applied.
-     */
-    @Synchronized
-    fun load(
-        artifact: ModelArtifact,
-        estimate: ModelMemoryEstimate?,
-        availableMemoryBytes: Long,
-        allowGpu: Boolean
+    private fun publish(
+        phase: ModelRuntimePhase,
+        error: Throwable? = null,
+        inferenceInProgress: Boolean = phase == ModelRuntimePhase.GENERATING
     ) {
+        mutableState.value = ModelRuntimeState(
+            activeModelId = active?.id,
+            allocatedBytes = activeBudgetBytes ?: 0L,
+            inferenceInProgress = inferenceInProgress,
+            lastErrorCode = error?.javaClass?.simpleName,
+            phase = phase
+        )
+    }
+
+    /** Compatibility path; Android production callers should use DeviceSnapshot. */
+    @Synchronized
+    fun load(artifact: ModelArtifact, estimate: ModelMemoryEstimate?, availableMemoryBytes: Long, allowGpu: Boolean) {
         val decision = memoryArbiter.decide(availableMemoryBytes, estimate, allowGpu)
         loadAfterDecision(artifact, decision)
     }
 
     /** Device-aware load path. Missing telemetry fails closed. */
     @Synchronized
-    fun load(
-        artifact: ModelArtifact,
-        estimate: ModelMemoryEstimate?,
-        snapshot: DeviceSnapshot,
-        powerSaveMode: Boolean
-    ) {
+    fun load(artifact: ModelArtifact, estimate: ModelMemoryEstimate?, snapshot: DeviceSnapshot, powerSaveMode: Boolean) {
         val available = snapshot.availableMemoryBytes
             ?: throw IllegalArgumentException("available device memory telemetry unavailable")
         val thermal = snapshot.thermalStatus
@@ -54,60 +62,65 @@ class ModelRuntime(
         val power = PowerBudget(snapshot.batteryPercent, snapshot.isCharging, powerSaveMode)
         require(power.allowHeavyInference()) { "power policy blocks heavy inference" }
         val budget = RuntimeBudget.conservative(available, thermal)
-        require(!budget.pauseBackgroundInference) {
-            "thermal policy pauses background inference"
-        }
-        val decision = memoryArbiter.decideWithinBudget(
-            budget.maxModelMemoryBytes,
-            estimate,
-            budget.allowGpu
-        )
+        require(!budget.pauseBackgroundInference) { "thermal policy pauses background inference" }
+        val decision = memoryArbiter.decideWithinBudget(budget.maxModelMemoryBytes, estimate, budget.allowGpu)
         loadAfterDecision(artifact, decision)
     }
 
     private fun loadAfterDecision(artifact: ModelArtifact, decision: ModelLoadDecision) {
         require(backends.containsKey(artifact.format)) { "unsupported model format" }
         require(decision.allowed) { decision.reason }
-
-        // Stage and verify a private immutable copy before disturbing the active model.
-        val staged = artifactStager.stage(artifact)
-        if (active == staged) return
-
-        val previous = active
-        val previousBudget = activeBudgetBytes
-        val previousBackend = previous?.let { backends.getValue(it.format) }
-        if (previous != null) {
-            try {
-                previousBackend!!.unload()
-            } catch (failure: Throwable) {
+        publish(ModelRuntimePhase.LOADING)
+        try {
+            // Verify and stage an immutable private copy before disturbing the active model.
+            val staged = artifactStager.stage(artifact)
+            if (active == staged) {
+                publish(ModelRuntimePhase.READY)
+                return
+            }
+            val previous = active
+            val previousBudget = activeBudgetBytes
+            val previousBackend = previous?.let { backends.getValue(it.format) }
+            if (previous != null) {
+                try {
+                    previousBackend!!.unload()
+                } catch (failure: Throwable) {
+                    active = null
+                    activeBudgetBytes = null
+                    publish(ModelRuntimePhase.FAILED, failure)
+                    throw failure
+                }
                 active = null
                 activeBudgetBytes = null
+            }
+            val backend = backends.getValue(staged.format)
+            try {
+                backend.load(staged, decision.budgetBytes)
+                active = staged
+                activeBudgetBytes = decision.budgetBytes
+                publish(ModelRuntimePhase.READY)
+            } catch (failure: Throwable) {
+                runCatching { backend.unload() }.onFailure(failure::addSuppressed)
+                var restored = false
+                if (previous != null && previousBudget != null && previousBackend != null) {
+                    runCatching { previousBackend.load(previous, previousBudget) }
+                        .onSuccess {
+                            active = previous
+                            activeBudgetBytes = previousBudget
+                            restored = true
+                        }
+                        .onFailure { restoreFailure ->
+                            failure.addSuppressed(restoreFailure)
+                            runCatching { previousBackend.unload() }.onFailure(failure::addSuppressed)
+                            active = null
+                            activeBudgetBytes = null
+                        }
+                }
+                publish(if (restored) ModelRuntimePhase.READY else ModelRuntimePhase.FAILED, failure)
                 throw failure
             }
-            active = null
-            activeBudgetBytes = null
-        }
-
-        val backend = backends.getValue(staged.format)
-        try {
-            backend.load(staged, decision.budgetBytes)
-            active = staged
-            activeBudgetBytes = decision.budgetBytes
         } catch (failure: Throwable) {
-            runCatching { backend.unload() }.onFailure(failure::addSuppressed)
-            if (previous != null && previousBudget != null && previousBackend != null) {
-                runCatching { previousBackend.load(previous, previousBudget) }
-                    .onSuccess {
-                        active = previous
-                        activeBudgetBytes = previousBudget
-                    }
-                    .onFailure { restoreFailure ->
-                        failure.addSuppressed(restoreFailure)
-                        runCatching { previousBackend.unload() }.onFailure(failure::addSuppressed)
-                        active = null
-                        activeBudgetBytes = null
-                    }
-            }
+            if (mutableState.value.phase != ModelRuntimePhase.FAILED) publish(ModelRuntimePhase.FAILED, failure)
             throw failure
         }
     }
@@ -116,17 +129,35 @@ class ModelRuntime(
     fun generate(prompt: String, maxTokens: Int): String {
         require(prompt.isNotBlank() && maxTokens > 0)
         val artifact = active ?: error("no model loaded")
-        return backends.getValue(artifact.format).generate(prompt, maxTokens)
+        publish(ModelRuntimePhase.GENERATING)
+        return try {
+            backends.getValue(artifact.format).generate(prompt, maxTokens).also {
+                publish(ModelRuntimePhase.READY)
+            }
+        } catch (failure: Throwable) {
+            publish(ModelRuntimePhase.FAILED, failure)
+            throw failure
+        }
     }
 
     @Synchronized
     fun unload() {
-        val artifact = active ?: return
+        val artifact = active ?: run {
+            publish(ModelRuntimePhase.IDLE)
+            return
+        }
+        publish(ModelRuntimePhase.UNLOADING)
+        var failure: Throwable? = null
         try {
             backends.getValue(artifact.format).unload()
+        } catch (caught: Throwable) {
+            failure = caught
+            throw caught
         } finally {
             active = null
             activeBudgetBytes = null
+            if (failure == null) publish(ModelRuntimePhase.IDLE)
+            else publish(ModelRuntimePhase.FAILED, failure)
         }
     }
 }

@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private class FakeBackend : ModelBackend {
@@ -39,12 +40,20 @@ class ModelRuntimeTest {
         withArtifact { artifact, cache ->
             val backend = FakeBackend()
             val runtime = runtime(backend, cache)
+            assertEquals(ModelRuntimePhase.IDLE, runtime.state.value.phase)
             runtime.load(artifact, estimate(), 1_000, false)
+            assertEquals(ModelRuntimePhase.READY, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+            assertEquals(1_000L, runtime.state.value.allocatedBytes)
             assertEquals("ok", runtime.generate("hello", 10))
+            assertEquals(ModelRuntimePhase.READY, runtime.state.value.phase)
+            assertFalse(runtime.state.value.inferenceInProgress)
             assertTrue(File(backend.lastLoadedArtifact!!.localPath).canonicalPath.startsWith(cache.canonicalPath))
             assertEquals(1_000L, backend.lastBudgetBytes)
             runtime.unload()
             assertFalse(backend.loaded)
+            assertEquals(ModelRuntimePhase.IDLE, runtime.state.value.phase)
+            assertNull(runtime.state.value.activeModelId)
         }
     }
 
@@ -84,10 +93,10 @@ class ModelRuntimeTest {
         withArtifact { artifact, cache ->
             File(artifact.localPath).writeText("tampered")
             val backend = FakeBackend()
-            assertFailsWith<IllegalArgumentException> {
-                runtime(backend, cache).load(artifact, estimate(), 1_000, false)
-            }
+            val runtime = runtime(backend, cache)
+            assertFailsWith<IllegalArgumentException> { runtime.load(artifact, estimate(), 1_000, false) }
             assertEquals(0, backend.loadCalls)
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
         }
     }
 
@@ -127,6 +136,8 @@ class ModelRuntimeTest {
             assertFailsWith<IllegalStateException> { runtime.load(artifact, estimate(), 1_000, false) }
             assertFalse(backend.loaded)
             assertFailsWith<IllegalStateException> { runtime.generate("hello", 2) }
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
+            assertEquals("IllegalStateException", runtime.state.value.lastErrorCode)
         }
     }
 
@@ -143,6 +154,8 @@ class ModelRuntimeTest {
             assertTrue(backend.loaded)
             assertEquals(artifact.id, backend.lastLoadedArtifact?.id)
             assertEquals(3, backend.loadCalls)
+            assertEquals(ModelRuntimePhase.READY, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
         }
     }
 
