@@ -131,6 +131,24 @@ class MarketDataSyncCoordinatorTest {
         assertEquals(0, fetchCalls)
     }
 
+
+    @Test fun acceptsExchangeAnchoredThreeDayAndWeeklyWindows() = runSuspend {
+        listOf(CandleInterval.D3, CandleInterval.W1).forEach { anchoredInterval ->
+            val start = anchoredInterval.alignmentOffsetMillis
+            val end = start + anchoredInterval.durationMillis
+            val anchoredCandle = Candle(
+                symbol.value, anchoredInterval.wireValue, start, end - 1L,
+                10.0, 11.0, 9.0, 10.0, 1.0, true, "test"
+            )
+            val persistence = MemoryPersistence()
+            val source = ClosedCandlePageSource { _, _, _, _, _ -> listOf(anchoredCandle) }
+            val result = MarketDataSyncCoordinator(source, persistence, { 1234L })
+                .synchronize(symbol, anchoredInterval, start, end)
+            assertEquals(1, result.candlesPersisted)
+            assertEquals(start, persistence.checkpoint?.lastClosedOpenTime)
+        }
+    }
+
     @Test fun failedCommitDoesNotAdvanceCheckpointOrExposePartialCandles() = runSuspend {
         val persistence = MemoryPersistence().apply { failNextCommit = true }
         val source = ClosedCandlePageSource { _, _, start, _, _ -> listOf(candle(start)) }
