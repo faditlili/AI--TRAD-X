@@ -10,7 +10,7 @@ The encrypted SQLCipher/Room database is the canonical local source of truth. UI
 - Write-ahead logging is enabled explicitly.
 - A SQLCipher postKey hook sets PRAGMA synchronous=FULL after the database is keyed and before Room uses it. This requests SQLite's durable WAL commit behavior; it costs more write latency than NORMAL, intentionally prioritizing trading, audit and portfolio state.
 - Never depend on Activity, Service, or Application.onTerminate() callbacks to flush important state. Android may kill a process without those callbacks. Important writes must be durable at transaction commit time.
-- Room destructive recovery is explicitly disabled. A database open or integrity failure must be surfaced and recovered from a verified backup; it must never silently create an empty database over user data.
+- No destructive migration fallback is configured. Room 3.0.3 does not expose the newer allowDataLossOnRecovery opt-in; keep that opt-in disabled when upgrading. A database open or integrity failure must be surfaced and recovered from a verified backup, never silently replaced with an empty database.
 
 SQLite's durability guarantees still depend on the device filesystem, storage controller and hardware honoring sync requests. No software can guarantee recovery from failed flash storage, physical device loss, or a broken filesystem. Verified off-device backups remain necessary for those cases.
 

@@ -45,8 +45,7 @@ class EncryptedDatabaseFactory(context: Context) {
             val db = Room.databaseBuilder(appContext, AiTradXDatabase::class.java, file.absolutePath)
                 .setDriver(driver)
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-                // Corruption must be surfaced for verified recovery, never silently recreated.
-                .allowDataLossOnRecovery(false)
+                // Do not configure destructive migration or data-loss recovery.
                 .addMigrations(CandlePrecisionMigration.MIGRATION_1_2)
                 .build()
             return EncryptedDatabaseHandle(db, retainedKey)
