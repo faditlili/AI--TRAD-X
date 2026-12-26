@@ -14,10 +14,6 @@ import java.security.MessageDigest
 class VerifiedFileArtifactStager(private val cacheDirectory: File) {
     @Synchronized
     fun stage(artifact: ModelArtifact): ModelArtifact {
-        val source = File(artifact.localPath)
-        require(source.isFile && source.canRead()) { "model artifact is not a readable local file" }
-        require(source.length() == artifact.sizeBytes) { "model artifact size mismatch" }
-
         val root = cacheDirectory.canonicalFile
         if (!root.exists()) require(root.mkdirs()) { "cannot create private model cache" }
         require(root.isDirectory && root.canWrite()) { "model cache is not writable" }
@@ -38,6 +34,10 @@ class VerifiedFileArtifactStager(private val cacheDirectory: File) {
             }
             return artifact.copy(localPath = target.absolutePath)
         }
+
+        val source = File(artifact.localPath)
+        require(source.isFile && source.canRead()) { "model artifact is not a readable local file" }
+        require(source.length() == artifact.sizeBytes) { "model artifact size mismatch" }
 
         val temporary = File.createTempFile(".aitradx-stage-", ".part", root)
         try {
