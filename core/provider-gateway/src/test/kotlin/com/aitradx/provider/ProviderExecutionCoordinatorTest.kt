@@ -161,6 +161,40 @@ class ProviderExecutionCoordinatorTest {
         assertEquals(1, fallbackCalls)
     }
 
+
+    @Test
+    fun settlementFailureNeverRetriesSuccessfulProviderCall() = runBlocking {
+        var calls = 0
+        val store = object : ProviderQuotaReservationStore {
+            override suspend fun reserve(
+                reservation: ProviderQuotaReservation,
+                budget: QuotaBudget
+            ) = true
+
+            override suspend fun settle(
+                reservationId: String,
+                actualTokens: Long,
+                actualSpendMicros: Long,
+                updatedAtMillis: Long,
+                budget: QuotaBudget
+            ): ProviderQuotaSettlement {
+                throw IllegalStateException("database unavailable")
+            }
+        }
+        val policy = ProviderQuotaPolicy(
+            store, QuotaBudget(10, 10_000, 10_000),
+            TokenPricing(1, 1), 100, "test-day"
+        )
+        val result = coordinator(retryable = { true }).execute(
+            request, listOf(config), listOf(adapter("p1") { calls++; response() }),
+            listOf(health), emptyMap(), repeatSafe = true, nowMillis = { 100 },
+            quotaPolicies = mapOf("p1" to policy)
+        )
+        assertIs<ProviderExecutionResult.Failure>(result)
+        assertIs<ProviderQuotaSettlementException>((result as ProviderExecutionResult.Failure).cause)
+        assertEquals(1, calls)
+    }
+
     private fun policies(vararg ids: String): Map<String, ProviderQuotaPolicy> =
         ids.associateWith {
             ProviderQuotaPolicy(
