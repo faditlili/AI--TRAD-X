@@ -49,7 +49,8 @@ class EncryptedDatabaseFactory(context: Context) {
                 // No destructive migration: a missing migration must fail closed.
                 .addMigrations(
                     CandlePrecisionMigration.MIGRATION_1_2,
-                    ProviderQuotaMigration.MIGRATION_2_3
+                    ProviderQuotaMigration.MIGRATION_2_3,
+                    ProviderQuotaMigration.MIGRATION_3_4
                 )
                 .build()
             openedDatabase = db

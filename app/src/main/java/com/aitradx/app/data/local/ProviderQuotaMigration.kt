@@ -37,4 +37,16 @@ internal object ProviderQuotaMigration {
             """.trimIndent())
         }
     }
+
+    /** Corrects the reservation uniqueness scope for databases already created at v3. */
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("DROP INDEX IF EXISTS index_provider_quota_reservations_providerId_dayKey_requestId_attempt")
+            connection.execSQL("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                index_provider_quota_reservations_providerId_modelId_dayKey_requestId_attempt
+                ON provider_quota_reservations(providerId, modelId, dayKey, requestId, attempt)
+            """.trimIndent())
+        }
+    }
 }
