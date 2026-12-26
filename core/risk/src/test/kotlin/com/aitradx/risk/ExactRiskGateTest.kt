@@ -20,6 +20,21 @@ class ExactRiskGateTest {
         assertTrue(result.reasons.contains("per-trade limit exceeded"))
     }
 
+    @Test fun rejectsPortfolioAndDailyRiskPercentagesOutsideTheirDomain() {
+        val gate = ExactRiskGate(ExactRiskPolicy(enabled = true))
+        val base = ExactRiskRequest(
+            equity = BigDecimal("10000"),
+            proposedLoss = BigDecimal("50"),
+            portfolioRiskPct = BigDecimal.ZERO,
+            dailyLossPct = BigDecimal.ZERO
+        )
+
+        assertFalse(gate.evaluate(base.copy(portfolioRiskPct = BigDecimal("-0.01"))).allowed)
+        assertFalse(gate.evaluate(base.copy(portfolioRiskPct = BigDecimal("100.01"))).allowed)
+        assertFalse(gate.evaluate(base.copy(dailyLossPct = BigDecimal("-0.01"))).allowed)
+        assertFalse(gate.evaluate(base.copy(dailyLossPct = BigDecimal("100.01"))).allowed)
+    }
+
     @Test fun acceptsExactBoundaryWithoutFloatingPointDrift() {
         val gate = ExactRiskGate(ExactRiskPolicy(enabled = true, maxRiskPerTradePct = BigDecimal("1")))
         val result = gate.evaluate(
