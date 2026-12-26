@@ -61,6 +61,7 @@ class QuotaLedgerTest {
     fun handlesActualUsageOverflowWithoutWrappingQuotaComparison() {
         val ledger = QuotaLedger(QuotaBudget(3, Long.MAX_VALUE, Long.MAX_VALUE), "day")
         val ticket = assertNotNull(ledger.reserve("r1", 1, 1))
+        assertNotNull(ledger.reserve("r2", 1, 1))
         assertEquals(QuotaLedger.Settlement.SETTLED_OVER_BUDGET,
             ledger.settle(ticket, Long.MAX_VALUE, Long.MAX_VALUE))
     }
