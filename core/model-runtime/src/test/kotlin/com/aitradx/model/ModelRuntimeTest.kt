@@ -51,6 +51,30 @@ class ModelRuntimeTest {
         }
     }
 
+
+    @Test
+    fun reusesVerifiedCacheEvenWhenOriginalSourceIsGone() {
+        withArtifact { artifact, cache ->
+            val stager = VerifiedFileArtifactStager(cache)
+            val first = stager.stage(artifact)
+            File(artifact.localPath).delete()
+            val second = stager.stage(artifact)
+            assertEquals(first.localPath, second.localPath)
+            assertTrue(ModelArtifactVerifier.verify(File(second.localPath), artifact.sha256))
+        }
+    }
+
+    @Test
+    fun rejectsCorruptedExistingCacheEntry() {
+        withArtifact { artifact, cache ->
+            val stager = VerifiedFileArtifactStager(cache)
+            val staged = stager.stage(artifact)
+            File(staged.localPath).setWritable(true, true)
+            File(staged.localPath).writeText("corrupt")
+            assertFailsWith<IllegalArgumentException> { stager.stage(artifact) }
+        }
+    }
+
     @Test
     fun rejectsModifiedArtifactBeforeBackendLoad() {
         withArtifact { artifact, cache ->
