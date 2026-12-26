@@ -114,12 +114,12 @@ private fun VitalIndicatorLight(
         indicator.state == VitalLightState.ACTIVE ||
         indicator.state == VitalLightState.DEGRADED ||
         indicator.state == VitalLightState.ERROR
-    val transition = rememberInfiniteTransition(label = "vital-${indicator.id}")
-    val pulse by transition.animateFloat(
-        initialValue = 0.42f,
-        targetValue = 1f,
-        animationSpec = if (animated) {
-            infiniteRepeatable(
+    val pulse = if (animated) {
+        val transition = rememberInfiniteTransition(label = "vital-pulse-${indicator.id}")
+        val animatedPulse by transition.animateFloat(
+            initialValue = 0.42f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
                 animation = tween(
                     durationMillis = when (indicator.state) {
                         VitalLightState.ERROR -> 420
@@ -129,24 +129,27 @@ private fun VitalIndicatorLight(
                     easing = LinearEasing
                 ),
                 repeatMode = RepeatMode.Reverse
-            )
-        } else {
-            tween(durationMillis = 0)
-        },
-        label = "pulse-${indicator.id}"
-    )
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = if (indicator.state == VitalLightState.ACTIVE) {
-            infiniteRepeatable(
+            ),
+            label = "pulse-${indicator.id}"
+        )
+        animatedPulse
+    } else {
+        0.42f
+    }
+    val rotation = if (indicator.state == VitalLightState.ACTIVE) {
+        val transition = rememberInfiniteTransition(label = "vital-rotation-${indicator.id}")
+        val animatedRotation by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
                 animation = tween(1_800, easing = LinearEasing)
-            )
-        } else {
-            tween(durationMillis = 0)
-        },
-        label = "rotation-${indicator.id}"
-    )
+            ),
+            label = "rotation-${indicator.id}"
+        )
+        animatedRotation
+    } else {
+        0f
+    }
 
     Canvas(
         modifier = Modifier
