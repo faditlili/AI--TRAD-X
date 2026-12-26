@@ -77,6 +77,27 @@ class ProviderExecutionCoordinatorTest {
         assertIs<ProviderTimeoutException>((result as ProviderExecutionResult.Failure).cause)
     }
 
+    @Test
+    fun fallsBackOnlyWhenExplicitlyEnabledAndRepeatSafe() = runBlocking {
+        var fallbackCalls = 0
+        val secondConfig = config.copy(id = "p2")
+        val secondHealth = ProviderHealth("p2", ProviderAvailability.HEALTHY, 100, 20, 0.0)
+        val first = adapter("p1") { throw IllegalArgumentException("provider rejected request") }
+        val second = adapter("p2") { fallbackCalls++; response() }
+        val coordinator = ProviderExecutionCoordinator(
+            ProviderRouter(ProviderSelectionPolicy(allowRemote = true)),
+            RetryPolicy(maxAttempts = 2, initialDelayMillis = 1, maxDelayMillis = 1),
+            ProviderFallbackPolicy(allowFallback = true, maximumFallbacks = 1)
+        )
+        val result = coordinator.execute(
+            request, listOf(config, secondConfig), listOf(first, second),
+            listOf(health, secondHealth), emptyMap(), repeatSafe = true, nowMillis = { 100 }
+        )
+        assertIs<ProviderExecutionResult.Success>(result)
+        assertEquals("p2", (result as ProviderExecutionResult.Success).providerId)
+        assertEquals(1, fallbackCalls)
+    }
+
     private fun coordinator(retryable: (Throwable) -> Boolean = { false }) =
         ProviderExecutionCoordinator(
             ProviderRouter(ProviderSelectionPolicy(allowRemote = true)),

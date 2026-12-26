@@ -43,7 +43,9 @@ class ProviderExecutionCoordinator(
             val remaining = eligibleConfigs.filterNot { it.id in attempted }
             val selected = router.select(remaining, health, nowMillis())
                 ?: return ProviderExecutionResult.Failure(
-                    lastFailure ?: ProviderUnavailableException("No healthy eligible provider")
+                    lastFailure ?: ProviderUnavailableException("No healthy eligible provider"),
+                    attempted.toList(),
+                    fallbacksUsed
                 )
 
             if (attempted.isNotEmpty()) fallbacksUsed++
