@@ -2,7 +2,8 @@ package com.aitradx.model
 
 class ModelRuntime(
     private val backends: Map<ModelFormat, ModelBackend>,
-    private val artifactStager: VerifiedFileArtifactStager
+    private val artifactStager: VerifiedFileArtifactStager,
+    private val memoryArbiter: ModelMemoryArbiter = ModelMemoryArbiter()
 ) {
     private var active: ModelArtifact? = null
     private var activeBudgetBytes: Long? = null
@@ -14,10 +15,15 @@ class ModelRuntime(
     }
 
     @Synchronized
-    fun load(artifact: ModelArtifact, budgetBytes: Long) {
-        require(budgetBytes > 0)
-        require(artifact.sizeBytes <= budgetBytes) { "Model artifact exceeds the granted memory budget" }
+    fun load(
+        artifact: ModelArtifact,
+        estimate: ModelMemoryEstimate?,
+        availableMemoryBytes: Long,
+        allowGpu: Boolean
+    ) {
         require(backends.containsKey(artifact.format)) { "unsupported model format" }
+        val decision = memoryArbiter.decide(availableMemoryBytes, estimate, allowGpu)
+        require(decision.allowed) { decision.reason }
 
         // Stage and verify a private immutable copy before disturbing the active model.
         val staged = artifactStager.stage(artifact)
@@ -30,7 +36,6 @@ class ModelRuntime(
             try {
                 previousBackend!!.unload()
             } catch (failure: Throwable) {
-                // The old backend may be partially torn down; never expose it as active.
                 active = null
                 activeBudgetBytes = null
                 throw failure
@@ -41,11 +46,10 @@ class ModelRuntime(
 
         val backend = backends.getValue(staged.format)
         try {
-            backend.load(staged, budgetBytes)
+            backend.load(staged, decision.budgetBytes)
             active = staged
-            activeBudgetBytes = budgetBytes
+            activeBudgetBytes = decision.budgetBytes
         } catch (failure: Throwable) {
-            // Native backends may allocate partially before failing; clean up before rollback.
             runCatching { backend.unload() }.onFailure(failure::addSuppressed)
             if (previous != null && previousBudget != null && previousBackend != null) {
                 runCatching { previousBackend.load(previous, previousBudget) }
