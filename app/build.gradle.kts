@@ -62,5 +62,6 @@ dependencies {
  ksp("androidx.room3:room3-compiler:3.0.3")
  implementation("androidx.biometric:biometric:1.4.0")
  implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+ implementation("androidx.work:work-runtime-ktx:2.12.0")
  debugImplementation("androidx.compose.ui:ui-tooling")
 }

@@ -15,6 +15,7 @@ class AiTradXApplication:Application() {
 
  override fun onCreate() {
   super.onCreate()
+  MarketDataSyncScheduler.enqueue(this)
   databaseExecutor.execute {
    runCatching {
     // Database initialization runs on this dedicated background executor, never the main thread.
