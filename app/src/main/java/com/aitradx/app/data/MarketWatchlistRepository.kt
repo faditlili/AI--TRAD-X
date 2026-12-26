@@ -73,6 +73,7 @@ class MarketWatchlistRepository(
                 CrossAssetRiskAnalytics.calculate(
                     priceHistory = histories,
                     benchmarkSymbol = BENCHMARK_SYMBOL,
+                    periodMillis = MINUTE_MILLIS,
                     periodsPerYear = MINUTES_PER_CRYPTO_YEAR,
                     minimumObservations = MINIMUM_RISK_OBSERVATIONS
                 )
@@ -127,6 +128,7 @@ class MarketWatchlistRepository(
         val SYMBOLS = listOf("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT")
         private const val HISTORY_BARS = 120L
         private const val MINIMUM_RISK_OBSERVATIONS = 20
+        private const val MINUTE_MILLIS = 60_000L
         private const val MINUTES_PER_CRYPTO_YEAR = 365.0 * 24.0 * 60.0
     }
 }

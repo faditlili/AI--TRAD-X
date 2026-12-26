@@ -3,10 +3,7 @@ package com.aitradx.quant
 import kotlin.math.sqrt
 
 data class PriceObservation(val timestamp: Long, val close: Double) {
-    init {
-        require(timestamp >= 0)
-        require(close.isFinite() && close > 0.0)
-    }
+    init { require(timestamp >= 0); require(close.isFinite() && close > 0.0) }
 }
 
 data class CrossAssetRiskSnapshot(
@@ -19,17 +16,20 @@ data class CrossAssetRiskSnapshot(
     val asOfTimestamp: Long
 )
 
-/** Timestamp-aligned close-to-close risk statistics; missing bars are never forward-filled. */
+/** Timestamp-aligned returns. Gaps are never treated as single-period returns or forward-filled. */
 object CrossAssetRiskAnalytics {
-    private data class ReturnPoint(val timestamp: Long, val value: Double)
+    private data class ReturnPoint(val fromTimestamp: Long, val toTimestamp: Long, val value: Double)
+    private data class IntervalKey(val from: Long, val to: Long)
 
     fun calculate(
         priceHistory: Map<String, List<PriceObservation>>,
         benchmarkSymbol: String,
+        periodMillis: Long,
         periodsPerYear: Double,
         minimumObservations: Int = 20
     ): CrossAssetRiskSnapshot {
         require(benchmarkSymbol.isNotBlank() && benchmarkSymbol in priceHistory)
+        require(periodMillis > 0L)
         require(periodsPerYear.isFinite() && periodsPerYear > 0.0)
         require(minimumObservations >= 2 && priceHistory.isNotEmpty())
         val histories = priceHistory.toSortedMap()
@@ -41,10 +41,12 @@ object CrossAssetRiskAnalytics {
         }
         val returns = histories.mapValues { (_, observations) ->
             observations.zipWithNext { previous, current ->
-                ReturnPoint(current.timestamp, current.close / previous.close - 1.0)
-            }.filter { it.value.isFinite() }
+                ReturnPoint(previous.timestamp, current.timestamp, current.close / previous.close - 1.0)
+            }.filter { it.toTimestamp - it.fromTimestamp == periodMillis && it.value.isFinite() }
         }
-        val benchmark = returns.getValue(benchmarkSymbol).associateBy { it.timestamp }
+        val benchmark = returns.getValue(benchmarkSymbol).associateBy {
+            IntervalKey(it.fromTimestamp, it.toTimestamp)
+        }
         val beta = LinkedHashMap<String, Double?>()
         val volatility = LinkedHashMap<String, Double?>()
         val counts = LinkedHashMap<String, Int>()
@@ -57,7 +59,7 @@ object CrossAssetRiskAnalytics {
                 sampleStdDev(points.map { it.value }) * sqrt(periodsPerYear)
             } else null
             val alignedBenchmark = points.mapNotNull { point ->
-                benchmark[point.timestamp]?.value?.let { point.value to it }
+                benchmark[IntervalKey(point.fromTimestamp, point.toTimestamp)]?.value?.let { point.value to it }
             }
             beta[symbol] = if (alignedBenchmark.size >= minimumObservations) {
                 val asset = alignedBenchmark.map { it.first }
@@ -68,9 +70,11 @@ object CrossAssetRiskAnalytics {
 
             val row = LinkedHashMap<String, Double?>()
             histories.keys.forEach { other ->
-                val otherByTime = returns.getValue(other).associateBy { it.timestamp }
+                val otherByInterval = returns.getValue(other).associateBy {
+                    IntervalKey(it.fromTimestamp, it.toTimestamp)
+                }
                 val pairs = points.mapNotNull { point ->
-                    otherByTime[point.timestamp]?.let { point.value to it.value }
+                    otherByInterval[IntervalKey(point.fromTimestamp, point.toTimestamp)]?.let { point.value to it.value }
                 }
                 row[other] = if (pairs.size >= minimumObservations) {
                     pearson(pairs.map { it.first }, pairs.map { it.second })
@@ -86,9 +90,7 @@ object CrossAssetRiskAnalytics {
 
     private fun pearson(x: List<Double>, y: List<Double>): Double? {
         val denominator = sampleStdDev(x) * sampleStdDev(y)
-        return if (denominator > 0.0) {
-            (sampleCovariance(x, y) / denominator).coerceIn(-1.0, 1.0)
-        } else null
+        return if (denominator > 0.0) (sampleCovariance(x, y) / denominator).coerceIn(-1.0, 1.0) else null
     }
 
     private fun sampleCovariance(x: List<Double>, y: List<Double>): Double {

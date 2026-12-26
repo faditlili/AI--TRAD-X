@@ -19,11 +19,7 @@ data class BacktestRobustnessResult(
     val benchmarkSharpe: Double
 )
 
-/**
- * Statistical robustness diagnostics for an out-of-sample return series.
- * Bootstrap intervals describe sampling uncertainty; PSR is a model-based
- * probability and must not be interpreted as a guarantee of future returns.
- */
+/** Statistical diagnostics; neither bootstrap intervals nor PSR guarantee future performance. */
 object BacktestRobustness {
     fun analyze(
         periodReturns: List<Double>,
@@ -39,8 +35,7 @@ object BacktestRobustness {
         val mean = periodReturns.average()
         require(mean.isFinite()) { "mean return overflow" }
         return BacktestRobustnessResult(
-            mean,
-            interval,
+            mean, interval,
             probabilisticSharpeRatio(periodReturns, periodsPerYear, benchmarkSharpe),
             benchmarkSharpe
         )
@@ -58,27 +53,19 @@ object BacktestRobustness {
         val random = Random(seed)
         val samples = DoubleArray(resamples) {
             var total = 0.0
-            repeat(periodReturns.size) {
-                total += periodReturns[random.nextInt(periodReturns.size)]
-            }
+            repeat(periodReturns.size) { total += periodReturns[random.nextInt(periodReturns.size)] }
             total / periodReturns.size
         }
         require(samples.all { it.isFinite() }) { "bootstrap arithmetic overflow" }
         samples.sort()
         val tail = (1.0 - confidenceLevel) / 2.0
         return MeanReturnInterval(
-            quantile(samples, tail),
-            quantile(samples, 1.0 - tail),
-            confidenceLevel,
-            periodReturns.size,
-            resamples
+            quantile(samples, tail), quantile(samples, 1.0 - tail),
+            confidenceLevel, periodReturns.size, resamples
         )
     }
 
-    /**
-     * Probabilistic Sharpe Ratio (Bailey & López de Prado form).
-     * Returns null when sample dispersion or the PSR denominator is undefined.
-     */
+    /** Probabilistic Sharpe Ratio. Returns null when dispersion or its denominator is undefined. */
     fun probabilisticSharpeRatio(
         periodReturns: List<Double>,
         periodsPerYear: Double,
@@ -87,7 +74,7 @@ object BacktestRobustness {
         validateReturns(periodReturns)
         require(periodsPerYear.isFinite() && periodsPerYear > 0.0)
         require(benchmarkSharpe.isFinite())
-        if (periodReturns.size < 3) return null
+        if (periodReturns.size < 3 || periodReturns.all { it == periodReturns.first() }) return null
         val mean = periodReturns.average()
         val variance = sampleVariance(periodReturns)
         if (!variance.isFinite() || variance <= 0.0) return null
@@ -101,8 +88,7 @@ object BacktestRobustness {
         val denominatorSquared = 1.0 - skew * sharpe +
             ((kurtosis - 1.0) / 4.0) * sharpe * sharpe
         if (!denominatorSquared.isFinite() || denominatorSquared <= 0.0) return null
-        val z = (sharpe - benchmarkSharpe) * sqrt(periodReturns.size - 1.0) /
-            sqrt(denominatorSquared)
+        val z = (sharpe - benchmarkSharpe) * sqrt(periodReturns.size - 1.0) / sqrt(denominatorSquared)
         return normalCdf(z).takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
     }
 
@@ -129,12 +115,12 @@ object BacktestRobustness {
         val x = kotlin.math.abs(value) / sqrt(2.0)
         val t = 1.0 / (1.0 + 0.3275911 * x)
         val erf = 1.0 - (((((1.061405429 * t - 1.453152027) * t) +
-            1.421413741) * t - 0.284496736) * t + 0.254829592) * t *
-            kotlin.math.exp(-x * x)
+            1.421413741) * t - 0.284496736) * t + 0.254829592) * t * kotlin.math.exp(-x * x)
         return if (value >= 0.0) 0.5 * (1.0 + erf) else 0.5 * (1.0 - erf)
     }
 }
-/** Applies the robustness diagnostics to realized simulation equity, including fees and slippage. */
+
+/** Applies robustness diagnostics to realized portfolio equity, including fees and slippage. */
 fun PortfolioSimulationResult.robustness(
     periodsPerYear: Double,
     benchmarkSharpe: Double = 0.0,
@@ -147,11 +133,8 @@ fun PortfolioSimulationResult.robustness(
         current.equity / previous.equity - 1.0
     }
     return BacktestRobustness.analyze(
-        periodReturns = returns,
-        periodsPerYear = periodsPerYear,
-        benchmarkSharpe = benchmarkSharpe,
-        confidenceLevel = confidenceLevel,
-        resamples = resamples,
-        seed = seed
+        periodReturns = returns, periodsPerYear = periodsPerYear,
+        benchmarkSharpe = benchmarkSharpe, confidenceLevel = confidenceLevel,
+        resamples = resamples, seed = seed
     )
 }
