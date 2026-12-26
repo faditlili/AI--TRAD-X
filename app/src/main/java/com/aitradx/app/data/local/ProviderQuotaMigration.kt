@@ -42,6 +42,8 @@ internal object ProviderQuotaMigration {
     val MIGRATION_3_4 = object : Migration(3, 4) {
         override suspend fun migrate(connection: SQLiteConnection) {
             connection.execSQL("DROP INDEX IF EXISTS index_provider_quota_reservations_providerId_dayKey_requestId_attempt")
+            // Recreate even if a prior v3 build used this name with an obsolete column set.
+            connection.execSQL("DROP INDEX IF EXISTS index_provider_quota_reservations_providerId_modelId_dayKey_requestId_attempt")
             connection.execSQL("""
                 CREATE UNIQUE INDEX IF NOT EXISTS
                 index_provider_quota_reservations_providerId_modelId_dayKey_requestId_attempt

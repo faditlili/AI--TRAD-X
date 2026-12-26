@@ -10,7 +10,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.aitradx.app.AiTradXApplication
-import com.aitradx.app.data.MarketIntelligenceRepository
+import com.aitradx.app.data.MarketWatchlistRepository
+import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.app.network.BinanceHttpException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -30,8 +31,12 @@ class MarketDataSyncWorker(
         val app = applicationContext as? AiTradXApplication ?: return Result.failure()
         return try {
             val database = app.database().get(30, TimeUnit.SECONDS)
-            MarketIntelligenceRepository(database).refresh()
-            Result.success()
+            val watchlist = MarketWatchlistRepository(app).refresh()
+            if (watchlist.instruments.any { it.analysis?.status == AnalysisDataStatus.READY }) {
+                Result.success()
+            } else {
+                Result.retry()
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
