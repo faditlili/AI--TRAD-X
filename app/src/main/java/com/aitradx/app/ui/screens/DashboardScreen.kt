@@ -1,4 +1,6 @@
 package com.aitradx.app.ui.screens
+
+import android.os.PowerManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,24 +12,219 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.aitradx.app.AiTradXApplication
+import com.aitradx.app.data.MarketWatchlistRepository
+import com.aitradx.app.data.MarketWatchlistSnapshot
+import com.aitradx.app.device.AndroidDeviceMonitor
+import com.aitradx.app.ui.components.AIAdvisoryCard
 import com.aitradx.app.ui.components.DeviceHealthCard
 import com.aitradx.app.ui.components.MetricCard
+import com.aitradx.app.ui.components.MarketWatchlistCard
+import com.aitradx.app.ui.components.ProVitalIndicatorsCard
 import com.aitradx.app.ui.components.RiskStatusCard
 import com.aitradx.app.ui.components.SectionHeader
-@Composable fun DashboardScreen(){
- Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
-  Text("AI-TRAD-X",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
-  Text("Quantitative intelligence · On-device",color=MaterialTheme.colorScheme.onSurfaceVariant)
-  RiskStatusCard("PROTECTION STATUS","Live trading remains disabled. AI cannot execute orders.",false,Modifier.fillMaxWidth())
-  SectionHeader("System overview")
-  Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
-   MetricCard("Market feeds","Offline","No provider connected",Modifier.weight(1f))
-   MetricCard("Local models","0 loaded","GGUF / MLC",Modifier.weight(1f))
-  }
-  DeviceHealthCard("Awaiting snapshot","Monitoring enabled","Not connected",modifier=Modifier.fillMaxWidth())
-  Text("Safety mode is active until market data, storage and security validation are complete.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
- }
+import com.aitradx.device.DeviceSnapshot
+import com.aitradx.strategy.AnalysisDataStatus
+import com.aitradx.strategy.MarketIntelligenceSnapshot
+import kotlinx.coroutines.delay
+
+private const val DEVICE_REFRESH_INTERVAL_MILLIS = 15_000L
+private const val MARKET_REFRESH_INTERVAL_MILLIS = 60_000L
+
+@Composable
+fun DashboardScreen() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
+    val marketRepository = remember(context) {
+        MarketWatchlistRepository(context.applicationContext as AiTradXApplication)
+    }
+    val deviceSnapshot by produceState<DeviceSnapshot?>(
+        initialValue = null, key1 = deviceMonitor, key2 = lifecycleOwner
+    ) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = runCatching { deviceMonitor.capture() }.getOrNull()
+                delay(DEVICE_REFRESH_INTERVAL_MILLIS)
+            }
+        }
+    }
+    val marketSnapshot by produceState<MarketWatchlistSnapshot?>(
+        initialValue = null, key1 = marketRepository, key2 = lifecycleOwner
+    ) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = runCatching { marketRepository.refresh() }.getOrNull()
+                delay(MARKET_REFRESH_INTERVAL_MILLIS)
+            }
+        }
+    }
+
+    val primaryMarket = marketSnapshot?.instruments?.firstOrNull { it.symbol == "BTCUSDT" }?.analysis
+    val ready = primaryMarket?.status == AnalysisDataStatus.READY
+    // Never surface stale/rejected indicator values as current market intelligence.
+    val validatedMarket = primaryMarket?.takeIf { ready }
+    val regime = validatedMarket?.regime?.regime?.name?.replace('_', ' ')
+    val atrPercent = validatedMarket?.indicators
+        ?.firstOrNull { it.name == "ATR_PERCENT" }?.value?.takeIf { it.isFinite() && it >= 0.0 }
+    val volatility = atrPercent?.let { "%.2f%% ATR".format(java.util.Locale.US, it) }
+    val coverage = marketSnapshot?.let { snapshot ->
+        val verified = snapshot.instruments.count { it.analysis?.status == AnalysisDataStatus.READY }
+        "$verified/${snapshot.instruments.size} markets"
+    }
+    val signal = validatedMarket?.confluence
+    val signalText = when {
+        !ready -> "Waiting for verified market history."
+        signal?.direction == com.aitradx.strategy.Direction.NEUTRAL ->
+            "No strategy consensus · no advisory direction."
+        else -> "${signal?.direction?.name?.replace('_', ' ')} · agreement %.0f%%".format(
+            java.util.Locale.US, (signal?.agreementScore ?: 0.0) * 100.0
+        )
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("AI-TRAD-X", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Text("Quantitative intelligence · On-device", color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        RiskStatusCard(
+            "PROTECTION STATUS",
+            "Paper-first mode. Live order execution is disabled.",
+            false,
+            Modifier.fillMaxWidth()
+        )
+
+        SectionHeader("Market pulse")
+        ProVitalIndicatorsCard(
+            regime = regime,
+            breadth = marketSnapshot?.breadthLabel,
+            volatility = volatility,
+            coverage = coverage,
+            dataStatus = when {
+                ready -> "VERIFIED · BTCUSDT"
+                primaryMarket?.status == AnalysisDataStatus.STALE -> "STALE DATA"
+                primaryMarket?.status == AnalysisDataStatus.INVALID -> "DATA REJECTED"
+                else -> "AWAITING VERIFIED FEED"
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+        MarketWatchlistCard(
+            snapshot = marketSnapshot,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        AIAdvisoryCard(
+            summary = signalText,
+            warning = "Rule-based strategy confluence only. Not a probability, guarantee, or order instruction.",
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        SectionHeader("Quant engine")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MetricCard(
+                "RSI · 14",
+                indicatorValue(validatedMarket, "RSI_14"),
+                "Wilder momentum",
+                Modifier.weight(1f)
+            )
+            MetricCard(
+                "ADX · 14",
+                indicatorValue(validatedMarket, "ADX_14"),
+                "Trend strength",
+                Modifier.weight(1f)
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MetricCard(
+                "MACD histogram",
+                validatedMarket?.macdHistogram?.takeIf { it.isFinite() }?.let { "%.4f".format(java.util.Locale.US, it) } ?: "—",
+                "12 / 26 / 9",
+                Modifier.weight(1f)
+            )
+            MetricCard(
+                "VWAP",
+                indicatorValue(validatedMarket, "VWAP"),
+                "Volume weighted",
+                Modifier.weight(1f)
+            )
+        }
+
+        SectionHeader("System overview")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MetricCard(
+                "Market feed",
+                if (ready) "Connected" else "Unavailable",
+                primaryMarket?.let { it.status.name } ?: "No verified snapshot",
+                Modifier.weight(1f)
+            )
+            MetricCard("Local models", "Not reported", "Runtime state not connected", Modifier.weight(1f))
+        }
+
+        SectionHeader("Device status")
+        DeviceHealthCard(
+            memory = deviceSnapshot?.memorySummary() ?: "Awaiting snapshot",
+            thermal = deviceSnapshot?.thermalSummary() ?: "Unavailable",
+            network = deviceSnapshot?.networkSummary() ?: "Unavailable",
+            battery = deviceSnapshot?.batterySummary() ?: "Unavailable",
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
+
+private fun indicatorValue(snapshot: MarketIntelligenceSnapshot?, name: String): String =
+    snapshot?.indicators?.firstOrNull { it.name == name }?.value
+        ?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"
+
+private fun DeviceSnapshot.memorySummary(): String {
+    val available = availableMemoryBytes ?: return "Unavailable"
+    val total = totalMemoryBytes
+    return if (total == null) "${available.toMegabytes()} MB available"
+    else "${available.toMegabytes()} / ${total.toMegabytes()} MB available"
+}
+private fun DeviceSnapshot.thermalSummary(): String {
+    val status = thermalStatus ?: return "Unsupported"
+    return when (status) {
+        PowerManager.THERMAL_STATUS_NONE -> "Normal"
+        PowerManager.THERMAL_STATUS_LIGHT -> "Light"
+        PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
+        PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
+        PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
+        PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency"
+        PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown"
+        else -> "Unknown ($status)"
+    }
+}
+private fun DeviceSnapshot.networkSummary(): String {
+    if (networkTransport.isEmpty()) return "Offline"
+    val transports = networkTransport.sortedBy { it.name }.joinToString(" + ") {
+        when (it) {
+            com.aitradx.device.NetworkTransport.WIFI -> "Wi-Fi"
+            com.aitradx.device.NetworkTransport.CELLULAR -> "Mobile"
+            com.aitradx.device.NetworkTransport.ETHERNET -> "Ethernet"
+            com.aitradx.device.NetworkTransport.VPN -> "VPN"
+            com.aitradx.device.NetworkTransport.OTHER -> "Other"
+        }
+    }
+    return if (validatedInternet) "$transports · Internet verified" else "$transports · Not validated"
+}
+private fun DeviceSnapshot.batterySummary(): String {
+    val percentage = batteryPercent?.let { "$it%" } ?: return "Unavailable"
+    return when (isCharging) {
+        true -> "$percentage · Charging"
+        false -> "$percentage · Not charging"
+        null -> "$percentage · Charge state unavailable"
+    }
+}
+private fun Long.toMegabytes(): Long = this / (1024L * 1024L)

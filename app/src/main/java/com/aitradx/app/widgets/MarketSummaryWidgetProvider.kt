@@ -7,7 +7,6 @@ import android.content.Intent
 import android.widget.RemoteViews
 import com.aitradx.app.MainActivity
 import com.aitradx.app.R
-import com.aitradx.app.R
 class MarketSummaryWidgetProvider:AppWidgetProvider() {
  override fun onUpdate(context:Context,manager:AppWidgetManager,ids:IntArray) {
   ids.forEach { id ->

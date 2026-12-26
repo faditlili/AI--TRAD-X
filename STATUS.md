@@ -1,33 +1,51 @@
-# Repository status
+# AI-TRAD-X repository status
 
-## Verified repository contents
-- 321 tracked files in the Git tree at the last count.
-- New independent Android-first repository; no files from other repositories were modified.
-- Multi-module Gradle structure for Android, common, market data, quant, risk, trading, AI, storage, security, device, strategy, backtesting, model runtime and provider gateway.
+Last verified against `hardening/phase-1` at commit
+`806d3e038b4555194776976e73986ea1a9da5878f056680cd3a452565d78bbed`
+(2026-12-26).
+
+## Verified CI for this commit
+
+- Android CI run `51936991334`: passed.
+  - Kotlin/JVM tests passed.
+  - Android Lint passed.
+  - Encrypted Room migration instrumentation tests passed on the API 35 x86_64 emulator.
+  - Debug APK assembled and uploaded as `AI-TRAD-X-debug-apk`.
+  - Artifact SHA-256: `b4a21620df64569ae06be29b4e8249ba2eead4879b769d7447d0df0587ddf9a7`.
+  - Artifact size: 25,472,507 bytes; retention through 2027-01-09.
+- CodeQL run `51936991307`: completed successfully. The workflow built Android/Kotlin modules and completed the Java/Kotlin analysis action.
+- Secret scanning passed on the current hardening sequence.
+- CI results do not replace physical-device validation or release certification.
 
 ## Implemented foundations
-- Compose-first Material 3 adaptive navigation and dedicated app screens.
-- Dynamic system colors, edge-to-edge UI and a read-only launcher widget.
-- Android device telemetry and callback-based connectivity observation.
-- Android Keystore-wrapped random database key, SQLCipher 4.22.0 and Room 3.0.3 database.
-- Room entities/DAOs and repositories for candles, audit records and checkpoints.
-- Biometric-gated AES-GCM vault for protected secrets.
-- Binance public REST klines and read-only WebSocket kline client.
-- Candle integrity, backfill planning, indicators, strategies, risk gate, paper accounting and chronological replay foundations.
-- GitHub Actions build workflow, CodeQL workflow, secret scanning and Dependabot configuration.
+
+- Android-first multi-module Kotlin application with Compose/Material 3 screens.
+- Public Binance market data ingestion, closed-candle validation, encrypted Room persistence, checkpoints and periodic best-effort WorkManager catch-up.
+- Market intelligence indicators include SMA/EMA, RSI, ATR/ATR%, ADX, CMF, VWAP, realized volatility, MACD and Bollinger Bands.
+- Strategy confluence is fail-closed and advisory-only; its agreement score is not a calibrated probability.
+- Risk-gate and paper-trading foundations; live exchange order execution is not implemented.
+- Backtesting includes chronological signal replay, a long-only spot portfolio simulator with fees/slippage and next-open fills, walk-forward splitting and descriptive performance statistics. It is not a full exchange microstructure simulator.
+- Provider gateway includes deterministic health-aware routing, timeouts, guarded retries/fallback, circuit breakers, token/quota accounting foundations and durable encrypted Room quota reservations. Remote providers remain disabled unless safely configured.
+- SQLCipher + Room database, Android Keystore-wrapped random database key, versioned migrations and fail-closed handling for missing key envelopes.
+- Local model artifact verification and lifecycle contracts. AI Studio includes GGUF import into app-private storage with SHA-256 and fixed-header checks; this is not full GGUF parsing or inference.
 
 ## Build configuration
-- Kotlin 2.5.0, AGP 9.4.0, Gradle 9.6.0, JDK 17.
-- compileSdk 37; targetSdk 36 until API 37 behavior-change and device tests pass.
-- Compose BOM 2026.09.00, Material 3 adaptive 1.3.0.
-- Room 3.0.3, SQLCipher for Android 4.22.0, OkHttp 5.5.1.
 
-## Not yet verified
-- GitHub Actions build/test workflow has been triggered but no successful result has yet been confirmed.
-- Gradle wrapper scripts/JAR are not committed; CI installs Gradle 9.6.0 directly.
-- No physical-device installation, biometric lifecycle, encrypted database restore, native model inference, thermal or memory testing has been completed.
-- No Qwen/MLC/llama.cpp runtime adapters or live exchange order execution have been integrated yet.
-- The current backtest module performs validated chronological signal replay; it is not yet a full fill/fees/slippage portfolio simulator.
+- AGP 9.4.0; Kotlin JVM and Compose compiler plugin 2.4.21; KSP 2.3.15.
+- Gradle 9.6.0; JDK 17.
+- Android compileSdk 37, targetSdk 36, minSdk 26.
+- Compose BOM 2026.09.00; Room 3.0.3; SQLCipher Android 4.22.0; OkHttp 5.5.1.
 
-## Safety
-Live trading is not implemented. Risk defaults to disabled. AI remains advisory-only. The current code is a substantial foundation, not a production-ready trading release.
+## Remaining work — not production complete
+
+1. Integrate and validate a native GGUF inference backend (ABI-specific libraries, tokenizer, context/KV-cache sizing, cancellation, streaming, unload/reload and device compatibility). MLC and LiteRT need independent parsers/backends.
+2. Connect model runtime lifecycle to AI Studio, device memory/thermal scheduling, and the advisory pipeline. Imported files must not be presented as runnable models.
+3. Implement and test encrypted database backup/restore, key-loss recovery and WAL-safe snapshot handling.
+4. Add physical-device tests for Keystore behavior, biometric flows, SQLCipher lifecycle, model memory pressure, thermal throttling and background scheduling.
+5. Extend multi-symbol breadth and market feed health/latency observability; current watchlist breadth is limited to configured instruments.
+6. Expand backtesting with short positions, partial fills, liquidity/order-book constraints, funding where applicable, and statistical robustness tests.
+7. Complete end-to-end integration tests for provider adapters, durable quota reservation/settlement/reconciliation and safe secret storage.
+
+## Safety boundary
+
+AI analysis remains advisory-only. Live trading is disabled and no real exchange orders are submitted. Remote provider credentials must never be embedded in the APK or repository. No production readiness or 10/10 acceptance is claimed until outstanding work is implemented and evidenced by tests.

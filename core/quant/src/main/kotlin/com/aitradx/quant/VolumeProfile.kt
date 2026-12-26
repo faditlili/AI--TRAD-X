@@ -4,15 +4,18 @@ data class VolumeNode(val priceLevel:Double,val volume:Double)
 object VolumeProfile {
  fun calculate(candles:List<Candle>,buckets:Int):List<VolumeNode> {
   require(buckets>0)
-  val closed=candles.filter{it.isClosed}; if(closed.isEmpty()) return emptyList()
+  val closed=IndicatorSeries.closed(candles) ?: return emptyList()
   val low=closed.minOf{it.low}; val high=closed.maxOf{it.high}
   if(high==low) return listOf(VolumeNode(low,closed.sumOf{it.volume}))
   val width=(high-low)/buckets
   val volumes=DoubleArray(buckets)
-  closed.forEach { c ->
-   val index=(((c.high+c.low+c.close)/3-low)/width).toInt().coerceIn(0,buckets-1)
-   volumes[index]+=c.volume
+  closed.forEach { candle ->
+   val index=(((candle.high+candle.low+candle.close)/3.0-low)/width).toInt().coerceIn(0,buckets-1)
+   volumes[index]+=candle.volume
   }
-  return volumes.mapIndexedNotNull{i,v->if(v>0) VolumeNode(low+(i+0.5)*width,v) else null}
+  return volumes.indices.mapNotNull { index ->
+   val volume=volumes[index]
+   if(volume>0.0) VolumeNode(low+(index+0.5)*width,volume) else null
+  }
  }
 }

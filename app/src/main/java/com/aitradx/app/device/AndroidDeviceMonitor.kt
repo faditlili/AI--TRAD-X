@@ -9,8 +9,10 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.app.ActivityManager
+import com.aitradx.device.BatteryChargeState
 import com.aitradx.device.DeviceSnapshot
 import com.aitradx.device.NetworkTransport
+import com.aitradx.device.toIsCharging
 
 /** Read-only snapshot of OS telemetry. It never changes device settings or starts background work. */
 class AndroidDeviceMonitor(context: Context) {
@@ -24,9 +26,14 @@ class AndroidDeviceMonitor(context: Context) {
         val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
 
         val batteryIntent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
+        val platformBatteryStatus = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val chargeState = when (platformBatteryStatus) {
+            BatteryManager.BATTERY_STATUS_CHARGING -> BatteryChargeState.CHARGING
+            BatteryManager.BATTERY_STATUS_FULL -> BatteryChargeState.FULL
+            BatteryManager.BATTERY_STATUS_NOT_CHARGING -> BatteryChargeState.NOT_CHARGING
+            BatteryManager.BATTERY_STATUS_DISCHARGING -> BatteryChargeState.DISCHARGING
+            else -> BatteryChargeState.UNKNOWN
+        }
         val batteryPercent = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             .takeIf { it in 0..100 }
 
@@ -49,7 +56,7 @@ class AndroidDeviceMonitor(context: Context) {
             totalMemoryBytes = memory.totalMem,
             thermalStatus = thermal,
             batteryPercent = batteryPercent,
-            isCharging = charging,
+            isCharging = chargeState.toIsCharging(),
             networkTransport = transports,
             validatedInternet = validated
         )

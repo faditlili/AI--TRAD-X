@@ -60,7 +60,7 @@ AI output is untrusted input. It may explain, summarize or annotate a signal, bu
 
 ## Build status
 
-The project is being established incrementally. Android SDK, Gradle wrapper, dependency resolution, CI and device validation must be verified before a build can be described as successful.
+The project is under active hardening on `hardening/phase-1`. CI and device validation are still required before any release/build claim. The encrypted Room database includes a versioned provider-quota reservation ledger; see [provider gateway](core/provider-gateway/README.md). No live trading is enabled.
 
 ## Android experience
 

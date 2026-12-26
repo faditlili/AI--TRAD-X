@@ -1,4 +1,5 @@
 package com.aitradx.app.ui.screens
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,26 +22,57 @@ import com.aitradx.app.device.NetworkStateListener
 import com.aitradx.app.ui.components.DeviceHealthCard
 import com.aitradx.app.ui.components.SecurityStatusCard
 
-@Composable fun SettingsScreen(){
- val context=LocalContext.current
- val snapshot=remember(context){AndroidDeviceMonitor(context).capture()}
- var networkLabel by remember { mutableStateOf("Checking") }
- var validated by remember { mutableStateOf(false) }
- val observer=remember(context){
-  AndroidConnectivityObserver(context,NetworkStateListener{transports,isValidated->
-   networkLabel=if(transports.isEmpty()) "No active network" else transports.joinToString { it.name }
-   validated=isValidated
-  })
- }
- DisposableEffect(observer){ observer.start(); onDispose{observer.stop()} }
- val memory=snapshot.availableMemoryBytes?.let{"${it/(1024*1024)} MB free"} ?: "Unknown"
- val thermal=when(snapshot.thermalStatus){ null->"Unavailable";0->"Normal";1->"Light";2->"Moderate";3->"Severe";4->"Critical";5->"Emergency";else->"Shutdown"}
- val battery=snapshot.batteryPercent?.let{"$it%"} ?: "Unknown"
- Column(Modifier.fillMaxSize().padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
-  Text("Settings & security",style=MaterialTheme.typography.headlineLarge)
-  SecurityStatusCard("Not configured","Strong biometric required",Modifier.fillMaxWidth())
-  DeviceHealthCard(memory,thermal,if(validated) "$networkLabel · validated" else "$networkLabel · unvalidated",battery,Modifier.fillMaxWidth())
-  Text("Battery · $battery",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-  Text("Permissions are requested only when a feature needs them. No exchange credentials are required for market-data-only mode.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
- }
+@Composable
+fun SettingsScreen() {
+    val context = LocalContext.current
+    val snapshot = remember(context) { AndroidDeviceMonitor(context).capture() }
+    var networkLabel by remember { mutableStateOf("Checking") }
+    var validated by remember { mutableStateOf(false) }
+    val observer = remember(context) {
+        AndroidConnectivityObserver(context, NetworkStateListener { transports, isValidated ->
+            networkLabel = if (transports.isEmpty()) "No active network" else transports.joinToString { it.name }
+            validated = isValidated
+        })
+    }
+    DisposableEffect(observer) {
+        observer.start()
+        onDispose { observer.stop() }
+    }
+
+    val memory = snapshot.availableMemoryBytes?.let { "${it / (1024 * 1024)} MB free" } ?: "Unknown"
+    val thermal = when (snapshot.thermalStatus) {
+        null -> "Unavailable"
+        0 -> "Normal"
+        1 -> "Light"
+        2 -> "Moderate"
+        3 -> "Severe"
+        4 -> "Critical"
+        5 -> "Emergency"
+        else -> "Shutdown"
+    }
+    val battery = snapshot.batteryPercent?.let { "$it%" } ?: "Unknown"
+
+    Column(
+        Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Settings", style = MaterialTheme.typography.headlineLarge)
+        SecurityStatusCard(
+            "Not verified",
+            "Not enforced by the database key",
+            Modifier.fillMaxWidth()
+        )
+        DeviceHealthCard(
+            memory,
+            "Snapshot · $thermal",
+            if (validated) "$networkLabel · validated" else "$networkLabel · unvalidated",
+            battery,
+            Modifier.fillMaxWidth()
+        )
+        Text(
+            "Exchange credentials are not required for public market data.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
