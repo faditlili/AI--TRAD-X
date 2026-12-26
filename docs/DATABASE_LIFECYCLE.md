@@ -38,3 +38,11 @@ The application cannot collect live exchange ticks while the phone is powered of
 - Reboot test verifies the database reopens, the key envelope remains readable, and missed candles are backfilled without duplicates.
 - Backup/restore tests cover a non-empty WAL, integrity failure, interrupted restore, rollback preservation and checksum mismatch.
 - Physical power-cut behavior must be validated on representative devices; emulator process-kill tests are not proof of flash-level durability.
+
+
+## Paper-order decimal persistence (schema v5)
+
+- Schema v5 adds canonical TEXT columns for paper-order quantity and optional limit price. New writes populate these columns from validated decimal values and the portfolio UI reads the text values rather than formatting SQLite REAL fields.
+- Legacy REAL columns remain during this compatibility phase. Migration 4→5 copies their current SQLite text representation; the original user-entered decimal spelling cannot be recovered from historical REAL values.
+- Future paper-account, fill, fee and position records must use decimal text or integer minor units end-to-end. Do not use REAL/Double as the accounting source of truth.
+- The additive migration is registered after 3→4 and does not rebuild or drop existing order rows.

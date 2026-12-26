@@ -11,7 +11,7 @@ import androidx.room3.RoomDatabase
         MarketCheckpointEntity::class,
         ProviderQuotaReservationEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class AiTradXDatabase : RoomDatabase() {

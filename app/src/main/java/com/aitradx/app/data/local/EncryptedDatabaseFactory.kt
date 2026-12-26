@@ -50,7 +50,8 @@ class EncryptedDatabaseFactory(context: Context) {
                 .addMigrations(
                     CandlePrecisionMigration.MIGRATION_1_2,
                     ProviderQuotaMigration.MIGRATION_2_3,
-                    ProviderQuotaMigration.MIGRATION_3_4
+                    ProviderQuotaMigration.MIGRATION_3_4,
+                    PaperOrderPrecisionMigration.MIGRATION_4_5
                 )
                 .build()
             openedDatabase = db
