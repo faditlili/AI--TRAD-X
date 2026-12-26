@@ -135,7 +135,7 @@ private fun DeviceSnapshot.batterySummary(): String {
     return when (isCharging) {
         true -> "$percentage · Charging"
         false -> "$percentage · Not charging"
-        null -> percentage
+        null -> "$percentage · Charge state unavailable"
     }
 }
 
