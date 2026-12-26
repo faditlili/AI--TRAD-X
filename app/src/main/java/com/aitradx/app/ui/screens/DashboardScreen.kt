@@ -36,6 +36,7 @@ import com.aitradx.app.ui.components.VitalLightState
 import com.aitradx.app.ui.components.RiskStatusCard
 import com.aitradx.app.ui.components.SectionHeader
 import com.aitradx.device.DeviceSnapshot
+import com.aitradx.model.ModelRuntimePhase
 import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.strategy.MarketIntelligenceSnapshot
 import kotlinx.coroutines.delay
@@ -50,6 +51,12 @@ fun DashboardScreen() {
     val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
     val marketRepository = remember(context) {
         MarketWatchlistRepository(context.applicationContext as AiTradXApplication)
+    }
+    val modelRuntime = remember(context) { (context.applicationContext as AiTradXApplication).modelRuntime }
+    val modelRuntimeState by produceState(initialValue = modelRuntime.state.value, key1 = modelRuntime, key2 = lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            modelRuntime.state.collect { value = it }
+        }
     }
     val deviceSnapshot by produceState<DeviceSnapshot?>(
         initialValue = null, key1 = deviceMonitor, key2 = lifecycleOwner
@@ -139,8 +146,21 @@ fun DashboardScreen() {
                 VitalLight(
                     id = "models",
                     title = "Local models",
-                    state = VitalLightState.UNKNOWN,
-                    detail = "The model runtime exposes state telemetry, but no production runtime instance is currently connected to the dashboard. Model readiness is therefore not claimed."
+                    state = when (modelRuntimeState.phase) {
+                        ModelRuntimePhase.READY -> VitalLightState.HEALTHY
+                        ModelRuntimePhase.GENERATING -> VitalLightState.ACTIVE
+                        ModelRuntimePhase.LOADING, ModelRuntimePhase.UNLOADING -> VitalLightState.DEGRADED
+                        ModelRuntimePhase.FAILED -> VitalLightState.ERROR
+                        ModelRuntimePhase.IDLE -> VitalLightState.UNKNOWN
+                    },
+                    detail = when (modelRuntimeState.phase) {
+                        ModelRuntimePhase.READY -> "Verified local model " + modelRuntimeState.activeModelId + " is loaded in the native inference backend."
+                        ModelRuntimePhase.GENERATING -> "Local inference is actively generating output."
+                        ModelRuntimePhase.LOADING -> "The selected GGUF model is being verified and loaded."
+                        ModelRuntimePhase.UNLOADING -> "The local model is releasing native resources."
+                        ModelRuntimePhase.FAILED -> "The local model runtime failed (" + (modelRuntimeState.lastErrorCode ?: "unknown error") + ")."
+                        ModelRuntimePhase.IDLE -> "No local model is loaded. Importing a GGUF file does not mean inference is ready."
+                    }
                 ),
                 VitalLight(
                     id = "network",
