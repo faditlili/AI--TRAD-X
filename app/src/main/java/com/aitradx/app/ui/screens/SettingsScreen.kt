@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -24,13 +25,21 @@ import com.aitradx.app.device.AndroidConnectivityObserver
 import com.aitradx.app.device.AndroidDeviceMonitor
 import com.aitradx.app.device.NetworkStateListener
 import com.aitradx.app.service.MarketStreamForegroundService
+import com.aitradx.device.DeviceSnapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.aitradx.app.ui.components.DeviceHealthCard
 import com.aitradx.app.ui.components.SecurityStatusCard
 
 @Composable
 fun SettingsScreen() {
     val context = LocalContext.current
-    val snapshot = remember(context) { AndroidDeviceMonitor(context).capture() }
+    val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
+    val snapshot by produceState<DeviceSnapshot?>(initialValue = null, key1 = deviceMonitor) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { deviceMonitor.capture() }.getOrNull()
+        }
+    }
     val serviceRunning by MarketStreamForegroundService.running.collectAsStateWithLifecycle()
     val streamHealth by MarketStreamForegroundService.health.collectAsStateWithLifecycle()
     var networkLabel by remember { mutableStateOf("Checking") }
@@ -46,8 +55,8 @@ fun SettingsScreen() {
         onDispose { observer.stop() }
     }
 
-    val memory = snapshot.availableMemoryBytes?.let { "${it / (1024 * 1024)} MB free" } ?: "Unknown"
-    val thermal = when (snapshot.thermalStatus) {
+    val memory = snapshot?.availableMemoryBytes?.let { "${it / (1024 * 1024)} MB free" } ?: "Unknown"
+    val thermal = when (snapshot?.thermalStatus) {
         null -> "Unavailable"
         0 -> "Normal"
         1 -> "Light"
@@ -57,7 +66,7 @@ fun SettingsScreen() {
         5 -> "Emergency"
         else -> "Shutdown"
     }
-    val battery = snapshot.batteryPercent?.let { "$it%" } ?: "Unknown"
+    val battery = snapshot?.batteryPercent?.let { "$it%" } ?: "Unknown"
 
     Column(
         Modifier.fillMaxSize().padding(20.dp),

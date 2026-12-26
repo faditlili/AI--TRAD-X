@@ -70,6 +70,19 @@ class BinanceMarketStreamController(
         ownerJob = scope.launch { runConnectionLoop() }
     }
 
+    /**
+     * Non-blocking lifecycle stop for Service.onDestroy.
+     * Socket close is asynchronous; cancellation makes the owner release its session in finally.
+     */
+    @Synchronized
+    fun stopImmediately() {
+        activeSession?.close()
+        activeSession = null
+        ownerJob?.cancel()
+        ownerJob = null
+        mutableHealth.value = MarketStreamHealth(phase = MarketStreamPhase.OFFLINE)
+    }
+
     suspend fun stop() {
         val job = synchronized(this) {
             activeSession?.close()
