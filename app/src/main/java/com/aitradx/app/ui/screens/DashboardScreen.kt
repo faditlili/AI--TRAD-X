@@ -31,6 +31,8 @@ import com.aitradx.app.ui.components.DeviceHealthCard
 import com.aitradx.app.ui.components.MetricCard
 import com.aitradx.app.ui.components.MarketWatchlistCard
 import com.aitradx.app.ui.components.ProVitalIndicatorsCard
+import com.aitradx.app.ui.components.VitalLight
+import com.aitradx.app.ui.components.VitalLightState
 import com.aitradx.app.ui.components.RiskStatusCard
 import com.aitradx.app.ui.components.SectionHeader
 import com.aitradx.device.DeviceSnapshot
@@ -108,16 +110,64 @@ fun DashboardScreen() {
 
         SectionHeader("Market pulse")
         ProVitalIndicatorsCard(
-            regime = regime,
-            breadth = marketSnapshot?.breadthLabel,
-            volatility = volatility,
-            coverage = coverage,
-            dataStatus = when {
-                ready -> "VERIFIED · BTCUSDT"
-                primaryMarket?.status == AnalysisDataStatus.STALE -> "STALE DATA"
-                primaryMarket?.status == AnalysisDataStatus.INVALID -> "DATA REJECTED"
-                else -> "AWAITING VERIFIED FEED"
-            },
+            indicators = listOf(
+                VitalLight(
+                    id = "market-data",
+                    title = "Market data",
+                    state = when {
+                        ready -> VitalLightState.DEGRADED
+                        primaryMarket?.status == AnalysisDataStatus.STALE -> VitalLightState.DEGRADED
+                        primaryMarket?.status == AnalysisDataStatus.INVALID -> VitalLightState.ERROR
+                        marketSnapshot != null -> VitalLightState.OFFLINE
+                        else -> VitalLightState.UNKNOWN
+                    },
+                    detail = when {
+                        ready -> "Verified REST closed-candle history is available. A healthy live WebSocket stream has not yet been proven."
+                        primaryMarket?.status == AnalysisDataStatus.STALE -> "The latest market analysis is stale. It must not be treated as a live feed."
+                        primaryMarket?.status == AnalysisDataStatus.INVALID -> "The latest market history failed validation and is excluded from decisions."
+                        marketSnapshot != null -> "No usable verified market snapshot is available."
+                        else -> "No successful market snapshot has been observed yet."
+                    }
+                ),
+                VitalLight(
+                    id = "analysis",
+                    title = "Quant analysis",
+                    state = when {
+                        ready -> VitalLightState.HEALTHY
+                        primaryMarket?.status == AnalysisDataStatus.STALE -> VitalLightState.DEGRADED
+                        primaryMarket?.status == AnalysisDataStatus.INVALID -> VitalLightState.ERROR
+                        else -> VitalLightState.UNKNOWN
+                    },
+                    detail = when {
+                        ready -> "The closed-candle analysis completed and passed its data-quality requirements."
+                        primaryMarket?.status == AnalysisDataStatus.STALE -> "Analysis inputs are stale; current indicator values are withheld."
+                        primaryMarket?.status == AnalysisDataStatus.INVALID -> "Analysis inputs were rejected by validation."
+                        else -> "The analysis engine has not produced a verified result."
+                    }
+                ),
+                VitalLight(
+                    id = "models",
+                    title = "Local models",
+                    state = VitalLightState.UNKNOWN,
+                    detail = "The model runtime exposes state telemetry, but no production runtime instance is currently connected to the dashboard. Model readiness is therefore not claimed."
+                ),
+                VitalLight(
+                    id = "network",
+                    title = "Device network",
+                    state = when {
+                        deviceSnapshot == null -> VitalLightState.UNKNOWN
+                        deviceSnapshot!!.validatedInternet -> VitalLightState.HEALTHY
+                        deviceSnapshot!!.networkTransport.isEmpty() -> VitalLightState.OFFLINE
+                        else -> VitalLightState.DEGRADED
+                    },
+                    detail = when {
+                        deviceSnapshot == null -> "Android network telemetry has not been captured yet."
+                        deviceSnapshot!!.validatedInternet -> "Android reports validated internet access. Exchange endpoint health is checked separately."
+                        deviceSnapshot!!.networkTransport.isEmpty() -> "Android reports no active network transport."
+                        else -> "A network transport exists, but Android has not validated internet access."
+                    }
+                )
+            ),
             modifier = Modifier.fillMaxWidth()
         )
         MarketWatchlistCard(
