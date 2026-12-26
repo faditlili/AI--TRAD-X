@@ -185,7 +185,6 @@ class DecisionSafetyGateTest {
         assertFalse(result.approved)
         assertNull(result.risk)
     }
-}
 
     @Test fun weightedConsensusIsRecomputedFromTheActualVotes() {
         val weightedVotes = listOf(
