@@ -3,9 +3,9 @@ package com.aitradx.app.data.local
 import android.content.Context
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
+import androidx.room3.executeSQL
+import androidx.room3.useWriterConnection
 import com.aitradx.app.security.DatabaseKeyVault
-import net.zetetic.database.sqlcipher.SQLiteConnection
-import net.zetetic.database.sqlcipher.SQLiteDatabaseHook
 import net.zetetic.database.sqlcipher.driver.SQLCipherDriver
 import java.io.Closeable
 
@@ -38,8 +38,11 @@ class EncryptedDatabaseFactory(context: Context) {
         require(databaseKey.size == 32) { "database key must be 256 bits" }
         System.loadLibrary("sqlcipher")
         val retainedKey = databaseKey.copyOf()
+        var openedDatabase: AiTradXDatabase? = null
         try {
-            val driver = SQLCipherDriver(retainedKey, DURABILITY_HOOK, null, true)
+            // SQLCipher's open-time WAL configuration applies NORMAL after its
+            // postKey hook. Set FULL only after Room has finished configuring WAL.
+            val driver = SQLCipherDriver(retainedKey, null, null, true)
             val file = appContext.getDatabasePath(DATABASE_NAME)
             file.parentFile?.mkdirs()
             val db = Room.databaseBuilder(appContext, AiTradXDatabase::class.java, file.absolutePath)
@@ -48,8 +51,22 @@ class EncryptedDatabaseFactory(context: Context) {
                 // Do not configure destructive migration or data-loss recovery.
                 .addMigrations(CandlePrecisionMigration.MIGRATION_1_2)
                 .build()
+            openedDatabase = db
+
+            // Set and read back the mode on Room's actual writer connection.
+            // This is repeated on every open, after SQLCipher has applied its
+            // own journal-mode defaults. Fail closed if FULL cannot be enforced.
+            db.useWriterConnection { writer ->
+                writer.executeSQL("PRAGMA synchronous=FULL")
+                writer.usePrepared("PRAGMA synchronous") { statement ->
+                    check(statement.step() && statement.getLong(0) == 2L) {
+                        "SQLite writer connection did not retain synchronous=FULL"
+                    }
+                }
+            }
             return EncryptedDatabaseHandle(db, retainedKey)
         } catch (t: Throwable) {
+            openedDatabase?.close()
             retainedKey.fill(0)
             throw t
         }
@@ -57,17 +74,5 @@ class EncryptedDatabaseFactory(context: Context) {
 
     companion object {
         const val DATABASE_NAME = "aitradx-encrypted.db"
-
-        /**
-         * Called after SQLCipher keys the database and before Room uses it.
-         * FULL asks SQLite to sync each WAL commit to persistent storage.
-         */
-        private val DURABILITY_HOOK = object : SQLiteDatabaseHook {
-            override fun preKey(connection: SQLiteConnection) = Unit
-
-            override fun postKey(connection: SQLiteConnection) {
-                connection.execute("PRAGMA synchronous=FULL", null, null)
-            }
-        }
     }
 }

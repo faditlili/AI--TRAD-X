@@ -8,7 +8,7 @@ The encrypted SQLCipher/Room database is the canonical local source of truth. UI
 
 - The encrypted database uses SQLCipher for Android 4.22.0 with Room 3.0.3.
 - Write-ahead logging is enabled explicitly.
-- A SQLCipher postKey hook sets PRAGMA synchronous=FULL after the database is keyed and before Room uses it. This requests SQLite's durable WAL commit behavior; it costs more write latency than NORMAL, intentionally prioritizing trading, audit and portfolio state.
+- After SQLCipher and Room finish configuring WAL, the factory sets PRAGMA synchronous=FULL on Room's actual writer connection and reads the value back, requiring 2 (FULL) before exposing the database handle. This ordering is intentional: SQLCipher 4.22.0 applies its default WAL sync mode after its postKey hook, so setting FULL inside that hook would be overwritten. The verified setting is re-applied on every database open. It costs more write latency than NORMAL, intentionally prioritizing trading, audit and portfolio state.
 - Never depend on Activity, Service, or Application.onTerminate() callbacks to flush important state. Android may kill a process without those callbacks. Important writes must be durable at transaction commit time.
 - No destructive migration fallback is configured. Room 3.0.3 does not expose the newer allowDataLossOnRecovery opt-in; keep that opt-in disabled when upgrading. A database open or integrity failure must be surfaced and recovered from a verified backup, never silently replaced with an empty database.
 
