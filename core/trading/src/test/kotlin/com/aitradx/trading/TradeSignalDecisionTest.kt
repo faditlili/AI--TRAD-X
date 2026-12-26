@@ -40,6 +40,7 @@ class TradeSignalDecisionTest {
     @Test fun neutralSignalMeansHold() {
         assertEquals(TradeAction.HOLD, TradeSignalDecisionEngine().decide(evaluation(Direction.NEUTRAL), 10_000, 10_001).action)
     }
+
     private fun risingCandles(count: Int = 100): List<Candle> =
         (0 until count).map { index ->
             val close = 100.0 + index * 0.8 + kotlin.math.sin(index / 3.0)
@@ -65,7 +66,8 @@ class TradeSignalDecisionTest {
         assertEquals(AnalysisDataStatus.EMPTY, snapshot.status)
         assertEquals(TradeAction.HOLD, TradeSignalDecisionEngine().decide(snapshot, now).action)
     }
-    private fun actionableSnapshot(): com.aitradx.strategy.MarketIntelligenceSnapshot {
+
+    private fun actionableSnapshot(direction: Direction = Direction.LONG_BIAS): com.aitradx.strategy.MarketIntelligenceSnapshot {
         val now = 100_000L
         return com.aitradx.strategy.MarketIntelligenceSnapshot(
             symbol = "BTCUSDT", interval = "1m", asOfMillis = now, receivedAtMillis = now,
@@ -76,20 +78,49 @@ class TradeSignalDecisionTest {
                 com.aitradx.quant.MarketRegime.TRENDING_UP, 30.0, 1.0, 110.0, 100.0, emptyList()
             ),
             confluence = com.aitradx.strategy.ConfluenceResult(
-                "BTCUSDT", Direction.LONG_BIAS, 0.9, com.aitradx.strategy.MarketRegime.TREND_UP,
-                listOf(evaluation(Direction.LONG_BIAS)), emptyList()
+                "BTCUSDT", direction, 0.9, com.aitradx.strategy.MarketRegime.TREND_UP,
+                listOf(evaluation(direction)), emptyList()
             ),
             reasons = emptyList()
         )
     }
 
-    @Test fun riskGateMustAuthorizeMarketIntent() {
+    @Test fun riskGateMustAuthorizeTheMatchingMarketIntent() {
         val snapshot = actionableSnapshot()
-        val request = RiskRequest(10_000.0, 50.0, 0.0, 0.0)
+        val risk = RiskRequest(10_000.0, 50.0, 0.0, 0.0)
         val engine = TradeSignalDecisionEngine()
-        val disabled = engine.decide(snapshot, RiskGate(RiskPolicy(enabled = false)), request, 100_001L)
+        val disabled = engine.decide(
+            snapshot, RiskGate(RiskPolicy(enabled = false)),
+            TradeRiskRequest("BTCUSDT", TradeAction.BUY, risk), 100_001L
+        )
         assertEquals(TradeAction.HOLD, disabled.action)
-        val allowed = engine.decide(snapshot, RiskGate(RiskPolicy(enabled = true)), request, 100_001L)
+
+        val allowed = engine.decide(
+            snapshot, RiskGate(RiskPolicy(enabled = true)),
+            TradeRiskRequest("BTCUSDT", TradeAction.BUY, risk), 100_001L
+        )
         assertEquals(TradeAction.BUY, allowed.action)
+
+        val wrongSymbol = engine.decide(
+            snapshot, RiskGate(RiskPolicy(enabled = true)),
+            TradeRiskRequest("ETHUSDT", TradeAction.BUY, risk), 100_001L
+        )
+        assertEquals(TradeAction.HOLD, wrongSymbol.action)
+
+        val wrongSide = engine.decide(
+            snapshot, RiskGate(RiskPolicy(enabled = true)),
+            TradeRiskRequest("BTCUSDT", TradeAction.SELL, risk), 100_001L
+        )
+        assertEquals(TradeAction.HOLD, wrongSide.action)
+    }
+
+    @Test fun shortRiskAuthorizationMustMatchSellIntent() {
+        val snapshot = actionableSnapshot(Direction.SHORT_BIAS)
+        val result = TradeSignalDecisionEngine().decide(
+            snapshot, RiskGate(RiskPolicy(enabled = true)),
+            TradeRiskRequest("BTCUSDT", TradeAction.SELL, RiskRequest(10_000.0, 50.0, 0.0, 0.0)),
+            100_001L
+        )
+        assertEquals(TradeAction.SELL, result.action)
     }
 }

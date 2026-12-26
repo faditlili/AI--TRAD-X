@@ -92,7 +92,8 @@ class VerifiedFileArtifactStager(private val cacheDirectory: File) {
     private fun validFormatHeader(file: File, format: ModelFormat): Boolean =
         when (format) {
             ModelFormat.GGUF -> GgufHeaderVerifier.verify(file)
-            // MLC and LiteRT need their own format-specific parsers before they are accepted.
-            ModelFormat.MLC, ModelFormat.LITERT, ModelFormat.UNKNOWN -> true
+            // These formats remain unavailable until dedicated parsers validate their
+            // container metadata and payload structure. UNKNOWN is never stageable.
+            ModelFormat.MLC, ModelFormat.LITERT, ModelFormat.UNKNOWN -> false
         }
 }

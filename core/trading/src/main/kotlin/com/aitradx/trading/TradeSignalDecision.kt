@@ -8,12 +8,29 @@ import com.aitradx.strategy.MarketIntelligenceSnapshot
 import com.aitradx.strategy.StrategyEvaluation
 
 enum class TradeAction { BUY, SELL, HOLD }
+
 data class TradeSignalDecision(
     val action: TradeAction,
     val symbol: String,
     val confidence: Double,
     val reasons: List<String>
 )
+
+/**
+ * Binds a numerical risk calculation to the exact market intent it is meant
+ * to authorize. The risk module remains instrument-agnostic; this boundary
+ * prevents a valid risk result for another symbol or side being reused.
+ */
+data class TradeRiskRequest(
+    val symbol: String,
+    val action: TradeAction,
+    val risk: RiskRequest
+) {
+    init {
+        require(symbol.isNotBlank()) { "risk request symbol must not be blank" }
+        require(action != TradeAction.HOLD) { "risk request must authorize BUY or SELL" }
+    }
+}
 
 /**
  * Converts a strategy bias into an actionable paper-trading intent only when
@@ -62,19 +79,31 @@ class TradeSignalDecisionEngine(
     }
 
     /**
-     * Full advisory-to-risk gate. A BUY/SELL bias is downgraded to HOLD unless
-     * the separately configured risk policy authorizes the proposed exposure.
-     * This still does not create, persist or submit an order.
+     * Full advisory-to-risk gate. The risk request must be bound to the exact
+     * symbol and BUY/SELL action produced by market intelligence. This still
+     * does not create, persist or submit an order.
      */
     fun decide(
         snapshot: MarketIntelligenceSnapshot,
         riskGate: RiskGate,
-        riskRequest: RiskRequest,
+        riskRequest: TradeRiskRequest,
         nowMillis: Long
     ): TradeSignalDecision {
         val marketDecision = decide(snapshot, nowMillis)
         if (marketDecision.action == TradeAction.HOLD) return marketDecision
-        val riskDecision = riskGate.evaluate(riskRequest)
+        if (riskRequest.symbol != marketDecision.symbol) {
+            return marketDecision.copy(
+                action = TradeAction.HOLD,
+                reasons = (marketDecision.reasons + "risk request symbol does not match market intent").distinct()
+            )
+        }
+        if (riskRequest.action != marketDecision.action) {
+            return marketDecision.copy(
+                action = TradeAction.HOLD,
+                reasons = (marketDecision.reasons + "risk request side does not match market intent").distinct()
+            )
+        }
+        val riskDecision = riskGate.evaluate(riskRequest.risk)
         return if (riskDecision.allowed) {
             marketDecision.copy(reasons = (marketDecision.reasons + "risk policy passed").distinct())
         } else {

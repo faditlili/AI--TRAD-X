@@ -55,7 +55,6 @@ class ModelRuntimeTest {
         }
     }
 
-
     @Test
     fun reusesVerifiedCacheEvenWhenOriginalSourceIsGone() {
         withArtifact { artifact, cache ->
@@ -91,6 +90,34 @@ class ModelRuntimeTest {
     }
 
     @Test
+    fun rejectsFormatsWithoutDedicatedVerifiedParsers() {
+        val source = File.createTempFile("aitradx-unverified-model", ".bin")
+        val cache = Files.createTempDirectory("aitradx-unverified-cache").toFile()
+        try {
+            source.writeText("unverified model container")
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(source.readBytes()).joinToString("") { "%02x".format(it) }
+            listOf(ModelFormat.MLC, ModelFormat.LITERT, ModelFormat.UNKNOWN).forEach { format ->
+                val artifact = ModelArtifact(
+                    id = "unverified-$format",
+                    displayName = "Unverified $format",
+                    format = format,
+                    localPath = source.absolutePath,
+                    sizeBytes = source.length(),
+                    sha256 = digest
+                )
+                assertFailsWith<IllegalArgumentException> {
+                    VerifiedFileArtifactStager(cache).stage(artifact)
+                }
+            }
+            assertEquals(0L, cache.listFiles()?.size?.toLong() ?: 0L)
+        } finally {
+            source.delete()
+            cache.deleteRecursively()
+        }
+    }
+
+    @Test
     fun rejectsArtifactLargerThanGrantedBudget() {
         withArtifact { artifact, cache ->
             val backend = FakeBackend()
@@ -110,7 +137,6 @@ class ModelRuntimeTest {
             assertFailsWith<IllegalStateException> { runtime.generate("hello", 2) }
         }
     }
-
 
     @Test
     fun restoresPreviousModelWhenReplacementFailsToLoad() {
