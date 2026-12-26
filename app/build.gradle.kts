@@ -12,6 +12,7 @@ android {
   minSdk=26
   // Keep targetSdk unchanged until runtime behavior is validated.
   targetSdk=36
+  testInstrumentationRunner="androidx.test.runner.AndroidJUnitRunner"
   versionCode=1
   versionName="0.1.0"
  }
@@ -64,4 +65,8 @@ dependencies {
  implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
  implementation("androidx.work:work-runtime-ktx:2.12.0")
  debugImplementation("androidx.compose.ui:ui-tooling")
+ androidTestImplementation("androidx.test:runner:1.7.0")
+ androidTestImplementation("androidx.test:core:1.7.0")
+ androidTestImplementation("androidx.test.ext:junit:1.3.0")
+ androidTestImplementation("junit:junit:4.13.2")
 }
