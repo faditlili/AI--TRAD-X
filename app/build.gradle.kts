@@ -56,6 +56,7 @@ dependencies {
  implementation("androidx.core:core-ktx:1.17.0")
  implementation("com.squareup.okhttp3:okhttp:5.5.1")
  implementation("androidx.room3:room3-runtime:3.0.3")
+ implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
  implementation("net.zetetic:sqlcipher-android:4.22.0@aar")
  implementation("androidx.sqlite:sqlite:2.7.1")
  ksp("androidx.room3:room3-compiler:3.0.3")

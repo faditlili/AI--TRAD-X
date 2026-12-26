@@ -6,6 +6,7 @@ import com.aitradx.app.data.local.EncryptedDatabaseHandle
 import com.aitradx.app.security.DatabaseKeyVault
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import kotlinx.coroutines.runBlocking
 
 class AiTradXApplication:Application() {
  private val databaseExecutor=Executors.newSingleThreadExecutor()
@@ -16,7 +17,8 @@ class AiTradXApplication:Application() {
   super.onCreate()
   databaseExecutor.execute {
    runCatching {
-    EncryptedDatabaseFactory(this).open(DatabaseKeyVault(this))
+    // Database initialization runs on this dedicated background executor, never the main thread.
+    runBlocking { EncryptedDatabaseFactory(this@AiTradXApplication).open(DatabaseKeyVault(this@AiTradXApplication)) }
    }.onSuccess { handle ->
     databaseHandle=handle
     databaseFuture.complete(handle.database)

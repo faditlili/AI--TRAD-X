@@ -25,7 +25,7 @@ class EncryptedDatabaseHandle internal constructor(
 class EncryptedDatabaseFactory(context: Context) {
     private val appContext = context.applicationContext
 
-    fun open(vault: DatabaseKeyVault): EncryptedDatabaseHandle {
+    suspend fun open(vault: DatabaseKeyVault): EncryptedDatabaseHandle {
         val key = vault.loadOrCreate()
         try {
             return open(key)
@@ -34,7 +34,7 @@ class EncryptedDatabaseFactory(context: Context) {
         }
     }
 
-    private fun open(databaseKey: ByteArray): EncryptedDatabaseHandle {
+    private suspend fun open(databaseKey: ByteArray): EncryptedDatabaseHandle {
         require(databaseKey.size == 32) { "database key must be 256 bits" }
         System.loadLibrary("sqlcipher")
         val retainedKey = databaseKey.copyOf()
