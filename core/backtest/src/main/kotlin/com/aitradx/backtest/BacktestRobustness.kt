@@ -134,3 +134,24 @@ object BacktestRobustness {
         return if (value >= 0.0) 0.5 * (1.0 + erf) else 0.5 * (1.0 - erf)
     }
 }
+/** Applies the robustness diagnostics to realized simulation equity, including fees and slippage. */
+fun PortfolioSimulationResult.robustness(
+    periodsPerYear: Double,
+    benchmarkSharpe: Double = 0.0,
+    confidenceLevel: Double = 0.95,
+    resamples: Int = 5_000,
+    seed: Long = 7L
+): BacktestRobustnessResult {
+    val returns = equityCurve.points.zipWithNext { previous, current ->
+        require(previous.equity > 0.0) { "equity must remain positive for return statistics" }
+        current.equity / previous.equity - 1.0
+    }
+    return BacktestRobustness.analyze(
+        periodReturns = returns,
+        periodsPerYear = periodsPerYear,
+        benchmarkSharpe = benchmarkSharpe,
+        confidenceLevel = confidenceLevel,
+        resamples = resamples,
+        seed = seed
+    )
+}
