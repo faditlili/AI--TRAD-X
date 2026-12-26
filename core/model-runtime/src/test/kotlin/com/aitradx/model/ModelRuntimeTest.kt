@@ -15,6 +15,7 @@ private class FakeBackend : ModelBackend {
     var loaded = false
     var failLoad = false
     var failGenerate = false
+    var failUnload = false
     var failOnLoadCall: Int? = null
     var loadCalls = 0
     var lastLoadedArtifact: ModelArtifact? = null
@@ -30,7 +31,10 @@ private class FakeBackend : ModelBackend {
         if (failGenerate) error("native generation failed")
         return "ok"
     }
-    override fun unload() { loaded = false }
+    override fun unload() {
+        if (failUnload) error("native shutdown failed")
+        loaded = false
+    }
 }
 
 class ModelRuntimeTest {
@@ -210,6 +214,27 @@ class ModelRuntimeTest {
             assertEquals(3, backend.loadCalls)
             assertEquals(ModelRuntimePhase.READY, runtime.state.value.phase)
             assertEquals(artifact.id, runtime.state.value.activeModelId)
+        }
+    }
+
+    @Test fun retainsModelOwnershipWhenNativeUnloadFailsAndAllowsRetry() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend().apply { failUnload = true }
+            val runtime = runtime(backend, cache)
+            runtime.load(artifact, estimate(), 1_000, false)
+
+            assertFailsWith<IllegalStateException> { runtime.unload() }
+
+            assertTrue(backend.loaded)
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+
+            backend.failUnload = false
+            runtime.unload()
+
+            assertFalse(backend.loaded)
+            assertEquals(ModelRuntimePhase.IDLE, runtime.state.value.phase)
+            assertNull(runtime.state.value.activeModelId)
         }
     }
 

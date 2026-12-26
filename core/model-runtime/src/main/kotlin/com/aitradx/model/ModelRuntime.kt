@@ -100,8 +100,8 @@ class ModelRuntime(
                 try {
                     previousBackend!!.unload()
                 } catch (failure: Throwable) {
-                    active = null
-                    activeBudgetBytes = null
+                    // Keep ownership of the previous runtime when native shutdown fails.
+                    // The UI can then expose a retryable unload instead of losing track of it.
                     publish(ModelRuntimePhase.FAILED, failure)
                     throw failure
                 }
@@ -171,10 +171,14 @@ class ModelRuntime(
             failure = caught
             throw caught
         } finally {
-            active = null
-            activeBudgetBytes = null
-            if (failure == null) publish(ModelRuntimePhase.IDLE)
-            else publish(ModelRuntimePhase.FAILED, failure)
+            if (failure == null) {
+                active = null
+                activeBudgetBytes = null
+                publish(ModelRuntimePhase.IDLE)
+            } else {
+                // Preserve the active model identity so cleanup can be retried safely.
+                publish(ModelRuntimePhase.FAILED, failure)
+            }
         }
     }
 }
