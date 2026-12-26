@@ -16,6 +16,9 @@ class MarketRegimeClassifierTest {
                 close, high, low, close, 100.0, true, "test")
         }
 
+    private fun nowAfterLatestCandle(offsetMillis: Long = 1_000L): Long =
+        trend().last().closeTime + offsetMillis
+
     @Test fun identifiesDirectionalUptrend() {
         val result = MarketRegimeClassifier().classify(trend())
         assertEquals(MarketRegime.TRENDING_UP, result.regime)
@@ -27,26 +30,49 @@ class MarketRegimeClassifierTest {
         assertEquals(MarketRegime.TRENDING_DOWN, result.regime)
     }
 
-    @Test fun rejectsStaleCandleBatch() {
+    @Test fun rejectsStaleReceiveTimestamp() {
+        val now = nowAfterLatestCandle()
         val result = MarketRegimeClassifier().classify(
-            trend(), receivedAtMillis = 1_000L, nowMillis = 5_001L,
+            trend(), receivedAtMillis = now - 5_001L, nowMillis = now,
             stalePolicy = StaleDataPolicy(maxAgeMillis = 4_000L)
         )
         assertEquals(MarketRegime.UNCLASSIFIED, result.regime)
         assertEquals("market candle batch is stale or future-dated", result.reasons.single())
     }
 
-    @Test fun rejectsFutureDatedCandleBatch() {
+    @Test fun rejectsOldCandlesEvenWhenReceivedRecently() {
+        val now = nowAfterLatestCandle(offsetMillis = 5_001L)
         val result = MarketRegimeClassifier().classify(
-            trend(), receivedAtMillis = 2_000L, nowMillis = 1_999L,
+            trend(), receivedAtMillis = now - 100L, nowMillis = now,
+            stalePolicy = StaleDataPolicy(maxAgeMillis = 4_000L)
+        )
+        assertEquals(MarketRegime.UNCLASSIFIED, result.regime)
+        assertEquals("market candle batch is stale or future-dated", result.reasons.single())
+    }
+
+    @Test fun rejectsFutureDatedCandles() {
+        val latestClose = trend().last().closeTime
+        val now = latestClose - 1L
+        val result = MarketRegimeClassifier().classify(
+            trend(), receivedAtMillis = now, nowMillis = now,
+            stalePolicy = StaleDataPolicy(maxAgeMillis = 4_000L)
+        )
+        assertEquals(MarketRegime.UNCLASSIFIED, result.regime)
+    }
+
+    @Test fun rejectsFutureReceiveTimestamp() {
+        val now = nowAfterLatestCandle()
+        val result = MarketRegimeClassifier().classify(
+            trend(), receivedAtMillis = now + 1L, nowMillis = now,
             stalePolicy = StaleDataPolicy(maxAgeMillis = 4_000L)
         )
         assertEquals(MarketRegime.UNCLASSIFIED, result.regime)
     }
 
     @Test fun acceptsFreshCandleBatch() {
+        val now = nowAfterLatestCandle()
         val result = MarketRegimeClassifier().classify(
-            trend(), receivedAtMillis = 2_000L, nowMillis = 5_000L,
+            trend(), receivedAtMillis = now - 500L, nowMillis = now,
             stalePolicy = StaleDataPolicy(maxAgeMillis = 4_000L)
         )
         assertEquals(MarketRegime.TRENDING_UP, result.regime)

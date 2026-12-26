@@ -33,8 +33,8 @@ data class MarketRegimePolicy(
 /** Classifies only a single, contiguous, validated closed-candle series. */
 class MarketRegimeClassifier(private val policy: MarketRegimePolicy = MarketRegimePolicy()) {
     /**
-     * Freshness-aware entry point for live/provider data. The receive timestamp
-     * must belong to this exact candle batch.
+     * Freshness-aware entry point for live/provider data.
+     * Both the receive time and newest closed candle time must be fresh.
      */
     fun classify(
         candles: List<Candle>,
@@ -46,6 +46,14 @@ class MarketRegimeClassifier(private val policy: MarketRegimePolicy = MarketRegi
             return unclassified("invalid data freshness timestamps")
         }
         if (stalePolicy.isStale(receivedAtMillis, nowMillis)) {
+            return unclassified("market candle batch is stale or future-dated")
+        }
+        val newestClosedCandleTime = candles.asSequence()
+            .filter { it.isClosed }
+            .maxOfOrNull { it.closeTime }
+        if (newestClosedCandleTime != null &&
+            (newestClosedCandleTime < 0 || stalePolicy.isStale(newestClosedCandleTime, nowMillis))
+        ) {
             return unclassified("market candle batch is stale or future-dated")
         }
         return classify(candles)
