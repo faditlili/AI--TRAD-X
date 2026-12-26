@@ -29,6 +29,7 @@ import com.aitradx.app.device.AndroidDeviceMonitor
 import com.aitradx.app.ui.components.AIAdvisoryCard
 import com.aitradx.app.ui.components.DeviceHealthCard
 import com.aitradx.app.ui.components.MetricCard
+import com.aitradx.app.ui.components.MarketWatchlistCard
 import com.aitradx.app.ui.components.ProVitalIndicatorsCard
 import com.aitradx.app.ui.components.RiskStatusCard
 import com.aitradx.app.ui.components.SectionHeader
@@ -74,7 +75,10 @@ fun DashboardScreen() {
     val regime = primaryMarket?.regime?.regime?.takeIf { ready }?.name?.replace('_', ' ')
     val atrPercent = primaryMarket?.indicators?.firstOrNull { it.name == "ATR_PERCENT" }?.value
     val volatility = atrPercent?.let { "%.2f%% ATR".format(java.util.Locale.US, it) }
-    val coverage = primaryMarket?.let { "${it.candleCount}/120 candles" }?.takeIf { ready }
+    val coverage = marketSnapshot?.let { snapshot ->
+        val verified = snapshot.instruments.count { it.analysis?.status == AnalysisDataStatus.READY }
+        "$verified/${snapshot.instruments.size} markets"
+    }
     val signal = primaryMarket?.confluence
     val signalText = when {
         !ready -> "Waiting for verified market history."
@@ -113,6 +117,11 @@ fun DashboardScreen() {
             },
             modifier = Modifier.fillMaxWidth()
         )
+        MarketWatchlistCard(
+            snapshot = marketSnapshot,
+            modifier = Modifier.fillMaxWidth()
+        )
+
         AIAdvisoryCard(
             summary = signalText,
             warning = "Rule-based strategy confluence only. Not a probability, guarantee, or order instruction.",
