@@ -11,25 +11,39 @@ import kotlin.test.assertNull
 class MarketDataSyncCoordinatorTest {
     private val symbol = MarketSymbol("BTCUSDT")
     private val interval = CandleInterval.M1
-    private class MemoryStore : HistoricalCandleStore {
+
+    private class MemoryPersistence : MarketDataSyncPersistence {
         val candles = mutableListOf<Candle>()
-        override suspend fun read(symbol: MarketSymbol, interval: CandleInterval, fromInclusive: Long, toExclusive: Long) =
-            candles.filter { it.symbol == symbol.value && it.interval == interval.wireValue && it.openTime in fromInclusive until toExclusive }
-        override suspend fun appendValidated(candles: List<Candle>) {
+        var checkpoint: MarketDataCheckpoint? = null
+        var failNextCommit = false
+
+        override suspend fun loadCheckpoint(symbol: MarketSymbol, interval: CandleInterval) =
+            checkpoint?.takeIf { it.symbol == symbol && it.interval == interval }
+
+        override suspend fun commitPage(candles: List<Candle>, checkpoint: MarketDataCheckpoint) {
             require(CandleSeriesValidator.validateClosedSeries(candles) == null)
-            candles.forEach { candle ->
-                this.candles.removeAll { it.symbol == candle.symbol && it.interval == candle.interval && it.openTime == candle.openTime }
-                this.candles += candle
+            require(candles.all { it.symbol == checkpoint.symbol.value && it.interval == checkpoint.interval.wireValue })
+            require(candles.last().openTime == checkpoint.lastClosedOpenTime)
+            if (failNextCommit) {
+                failNextCommit = false
+                throw IllegalStateException("simulated durable transaction failure")
             }
+            val nextCandles = this.candles.toMutableList()
+            candles.forEach { candle ->
+                nextCandles.removeAll { it.symbol == candle.symbol && it.interval == candle.interval && it.openTime == candle.openTime }
+                nextCandles += candle
+            }
+            this.candles.clear()
+            this.candles.addAll(nextCandles)
+            this.checkpoint = checkpoint
         }
     }
-    private class MemoryCheckpoints : MarketDataCheckpointStore {
-        var value: MarketDataCheckpoint? = null
-        override suspend fun load(symbol: MarketSymbol, interval: CandleInterval) = value?.takeIf { it.symbol == symbol && it.interval == interval }
-        override suspend fun save(checkpoint: MarketDataCheckpoint) { value = checkpoint }
-    }
-    private fun candle(open: Long) = Candle(symbol.value, interval.wireValue, open, open + interval.durationMillis - 1,
-        10.0, 11.0, 9.0, 10.0, 1.0, true, "test")
+
+    private fun candle(open: Long) = Candle(
+        symbol.value, interval.wireValue, open, open + interval.durationMillis - 1,
+        10.0, 11.0, 9.0, 10.0, 1.0, true, "test"
+    )
+
     private fun <T> runSuspend(block: suspend () -> T): T {
         var outcome: Result<T>? = null
         block.startCoroutine(object : Continuation<T> {
@@ -40,43 +54,55 @@ class MarketDataSyncCoordinatorTest {
     }
 
     @Test fun persistsClosedContiguousPagesAndAdvancesCheckpointAfterEachPage() = runSuspend {
-        val store = MemoryStore()
-        val checkpoints = MemoryCheckpoints()
+        val persistence = MemoryPersistence()
         val source = ClosedCandlePageSource { _, i, start, end, limit ->
             generateSequence(start) { it + i.durationMillis }.takeWhile { it <= end && it < 4 * i.durationMillis }
                 .take(limit).map(::candle).toList()
         }
-        val result = MarketDataSyncCoordinator(source, store, checkpoints, { 1234L }, 2)
+        val result = MarketDataSyncCoordinator(source, persistence, { 1234L }, 2)
             .synchronize(symbol, interval, 0L, 4 * interval.durationMillis)
         assertEquals(4, result.candlesPersisted)
         assertEquals(2, result.pagesPersisted)
-        assertEquals(3 * interval.durationMillis, checkpoints.value?.lastClosedOpenTime)
-        assertEquals(4, store.candles.size)
+        assertEquals(3 * interval.durationMillis, persistence.checkpoint?.lastClosedOpenTime)
+        assertEquals(4, persistence.candles.size)
     }
 
-    @Test fun doesNotAdvanceCheckpointWhenPageContainsGap() = runSuspend {
-        val store = MemoryStore()
-        val checkpoints = MemoryCheckpoints()
-        val source = ClosedCandlePageSource { _, _, start, _, _ -> listOf(candle(start), candle(start + 2 * interval.durationMillis)) }
-        val coordinator = MarketDataSyncCoordinator(source, store, checkpoints, { 1234L }, 3)
-        assertFailsWith<IllegalArgumentException> { coordinator.synchronize(symbol, interval, 0L, 3 * interval.durationMillis) }
-        assertNull(checkpoints.value)
-        assertEquals(0, store.candles.size)
+    @Test fun doesNotCommitWhenPageContainsGap() = runSuspend {
+        val persistence = MemoryPersistence()
+        val source = ClosedCandlePageSource { _, _, start, _, _ ->
+            listOf(candle(start), candle(start + 2 * interval.durationMillis))
+        }
+        val coordinator = MarketDataSyncCoordinator(source, persistence, { 1234L }, 3)
+        assertFailsWith<IllegalArgumentException> {
+            coordinator.synchronize(symbol, interval, 0L, 3 * interval.durationMillis)
+        }
+        assertNull(persistence.checkpoint)
+        assertEquals(0, persistence.candles.size)
     }
 
-    @Test fun resumesFromLastPersistedCandleInsteadOfRepeatingCheckpointedWindow() = runSuspend {
-        val store = MemoryStore()
-        val checkpoints = MemoryCheckpoints()
-        checkpoints.value = MarketDataCheckpoint(symbol, interval, interval.durationMillis, 10L)
+    @Test fun resumesFromLastAtomicallyCommittedCandle() = runSuspend {
+        val persistence = MemoryPersistence()
+        persistence.checkpoint = MarketDataCheckpoint(symbol, interval, interval.durationMillis, 10L)
         val requestedStarts = mutableListOf<Long>()
         val source = ClosedCandlePageSource { _, i, start, end, limit ->
             requestedStarts += start
             generateSequence(start) { it + i.durationMillis }.takeWhile { it <= end }.take(limit).map(::candle).toList()
         }
-        val result = MarketDataSyncCoordinator(source, store, checkpoints, { 2000L }, 2)
+        val result = MarketDataSyncCoordinator(source, persistence, { 2000L }, 2)
             .synchronize(symbol, interval, 0L, 4 * interval.durationMillis)
         assertEquals(listOf(2 * interval.durationMillis), requestedStarts)
         assertEquals(2, result.candlesPersisted)
-        assertEquals(3 * interval.durationMillis, checkpoints.value?.lastClosedOpenTime)
+        assertEquals(3 * interval.durationMillis, persistence.checkpoint?.lastClosedOpenTime)
+    }
+
+    @Test fun failedCommitDoesNotAdvanceCheckpointOrExposePartialCandles() = runSuspend {
+        val persistence = MemoryPersistence().apply { failNextCommit = true }
+        val source = ClosedCandlePageSource { _, _, start, _, _ -> listOf(candle(start)) }
+        val coordinator = MarketDataSyncCoordinator(source, persistence, { 1234L }, 1)
+        assertFailsWith<IllegalStateException> {
+            coordinator.synchronize(symbol, interval, 0L, interval.durationMillis)
+        }
+        assertNull(persistence.checkpoint)
+        assertEquals(0, persistence.candles.size)
     }
 }

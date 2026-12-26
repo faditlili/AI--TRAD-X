@@ -1,12 +1,6 @@
 package com.aitradx.market
 
-/**
- * Fetches closed candles in bounded REST windows and advances the durable
- * checkpoint only after the corresponding batch has been accepted by storage.
- * The caller supplies an exchange-time-aligned exclusive upper bound.
- * Storage must make appendValidated idempotent so a crash before checkpoint
- * save can safely replay the last page.
- */
+/** Fetches closed candles in bounded REST windows and atomically commits each page with its checkpoint. */
 fun interface ClosedCandlePageSource {
     fun fetch(symbol: MarketSymbol, interval: CandleInterval, startTimeInclusive: Long, endTimeInclusive: Long, limit: Int): List<Candle>
 }
@@ -23,8 +17,7 @@ data class MarketSyncResult(
 
 class MarketDataSyncCoordinator(
     private val source: ClosedCandlePageSource,
-    private val candleStore: HistoricalCandleStore,
-    private val checkpointStore: MarketDataCheckpointStore,
+    private val persistence: MarketDataSyncPersistence,
     private val nowMillis: () -> Long,
     private val pageLimit: Int = 500
 ) {
@@ -38,7 +31,7 @@ class MarketDataSyncCoordinator(
     ): MarketSyncResult {
         require(bootstrapFromOpenTime >= 0)
         require(toExclusive > bootstrapFromOpenTime)
-        val checkpoint = checkpointStore.load(symbol, interval)
+        val checkpoint = persistence.loadCheckpoint(symbol, interval)
         require(checkpoint == null || (checkpoint.symbol == symbol && checkpoint.interval == interval)) {
             "checkpoint identity does not match requested market series"
         }
@@ -78,13 +71,12 @@ class MarketDataSyncCoordinator(
                 expectedOpen = candle.openTime + duration
             }
 
-            // Persist first and checkpoint second: crash recovery replays safely
-            // because candle identity is (symbol, interval, openTime).
-            candleStore.appendValidated(page)
             val last = page.last().openTime
             val timestamp = nowMillis()
             require(timestamp >= 0) { "clock returned a negative timestamp" }
-            checkpointStore.save(MarketDataCheckpoint(symbol, interval, last, timestamp))
+            // Candle rows and checkpoint must be committed in one transaction.
+            // A crash during commit then leaves either the old state or the full new page.
+            persistence.commitPage(page, MarketDataCheckpoint(symbol, interval, last, timestamp))
 
             if (firstOpen == null) firstOpen = page.first().openTime
             lastOpen = last
