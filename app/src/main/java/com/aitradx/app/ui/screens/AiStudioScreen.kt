@@ -27,8 +27,12 @@ import com.aitradx.app.device.AndroidDeviceMonitor
 import com.aitradx.model.GgufModelMemoryEstimator
 import com.aitradx.model.ModelArtifact
 import com.aitradx.model.ModelRuntimePhase
+import com.aitradx.strategy.AnalysisDataStatus
+import com.aitradx.strategy.MarketIntelligenceSnapshot
+import com.aitradx.quant.CrossAssetRiskSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.aitradx.app.data.MarketWatchlistRepository
 import com.aitradx.app.data.model.ModelLibraryEntry
 import com.aitradx.app.data.model.ModelLibraryRepository
 import com.aitradx.app.ui.components.AIAdvisoryCard
@@ -40,6 +44,7 @@ import kotlinx.coroutines.launch
 fun AiStudioScreen() {
     val context = LocalContext.current
     val repository = remember(context) { ModelLibraryRepository(context) }
+    val marketRepository = remember(context) { MarketWatchlistRepository(context.applicationContext as AiTradXApplication) }
     val application = context.applicationContext as AiTradXApplication
     val runtime = remember(application) { application.modelRuntime }
     val runtimeState by runtime.state.collectAsStateWithLifecycle()
@@ -49,6 +54,8 @@ fun AiStudioScreen() {
     var models by remember { mutableStateOf<List<ModelLibraryEntry>>(emptyList()) }
     var status by remember { mutableStateOf("Choose a GGUF file to verify and import it into private app storage.") }
     var importing by remember { mutableStateOf(false) }
+    var generating by remember { mutableStateOf(false) }
+    var inferenceOutput by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(repository) { models = repository.list() }
 
@@ -93,6 +100,46 @@ fun AiStudioScreen() {
             "Import validates GGUF structure and SHA-256. Loading additionally requires trusted architecture dimensions and a conservative device-memory estimate. Model output is advisory only and can never authorize an order.",
             Modifier.fillMaxWidth()
         )
+        Button(
+            onClick = {
+                scope.launch {
+                    generating = true
+                    status = "Refreshing verified closed-candle data for local model analysis…"
+                    inferenceOutput = null
+                    try {
+                        val watchlist = withContext(Dispatchers.IO) { marketRepository.refresh() }
+                        val btc = watchlist.instruments.firstOrNull { it.symbol == "BTCUSDT" }?.analysis
+                        require(btc?.status == AnalysisDataStatus.READY) {
+                            "BTCUSDT market data is not fresh and verified; local analysis was blocked."
+                        }
+                        val prompt = buildLocalMarketAdvisoryPrompt(btc, watchlist.crossAssetRisk)
+                        val generated = withContext(Dispatchers.IO) { runtime.generate(prompt, 384) }
+                        require(generated.isNotBlank()) { "The local model returned an empty response." }
+                        inferenceOutput = generated.take(12_000)
+                        status = "Local inference completed. Output is advisory only and cannot authorize a trade."
+                    } catch (failure: Exception) {
+                        status = failure.message ?: "Local inference failed"
+                    } finally {
+                        generating = false
+                    }
+                }
+            },
+            enabled = !importing && !generating && runtimeState.phase == ModelRuntimePhase.READY,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (generating) "Analyzing verified market data…" else "Run local market analysis") }
+        inferenceOutput?.let { output ->
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("LOCAL MODEL OUTPUT · ADVISORY ONLY", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(output, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Generated from a verified closed-candle snapshot. Model output is untrusted commentary; it is not a probability, risk approval, or order instruction.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         Button(
             onClick = { documentPicker.launch(arrayOf("*/*")) },
             enabled = !importing,
@@ -181,4 +228,37 @@ private fun ModelLibraryCard(model: ModelLibraryEntry, active: Boolean, enabled:
             }
         }
     }
+}
+
+
+private fun buildLocalMarketAdvisoryPrompt(
+    snapshot: MarketIntelligenceSnapshot,
+    crossAssetRisk: CrossAssetRiskSnapshot?
+): String {
+    val indicators = snapshot.indicators
+        .filter { it.valid && it.value?.isFinite() == true }
+        .joinToString("\\n") { "${it.name}=${it.value}" }
+        .take(8_000)
+    val riskContext = crossAssetRisk?.let { risk ->
+        val benchmarkCorrelations = risk.correlationMatrix[risk.benchmarkSymbol].orEmpty()
+            .entries.joinToString(", ") { "${it.key}=${it.value ?: "unavailable"}" }
+        "Cross-asset benchmark=${risk.benchmarkSymbol}; correlations: $benchmarkCorrelations"
+    } ?: "Cross-asset risk context unavailable; do not infer missing values."
+    return """
+        You are an on-device market research assistant. Provide an educational, cautious explanation only.
+        Never issue an order instruction, claim certainty, invent prices, or present consensus as a probability.
+        Explicitly mention uncertainty and any blocked reasons. If evidence is mixed, say so.
+        Symbol: ${snapshot.symbol}
+        Interval: ${snapshot.interval}
+        Snapshot timestamp (UTC epoch ms): ${snapshot.asOfMillis}
+        Data status: ${snapshot.status}
+        Market regime: ${snapshot.regime.regime}
+        Rule confluence direction: ${snapshot.confluence.direction}
+        Rule agreement score (not probability): ${snapshot.confluence.agreementScore}
+        Strategy blocks: ${snapshot.confluence.blockedReasons.joinToString("; ").take(2000)}
+        Indicators:
+        $indicators
+        $riskContext
+        Explain what the indicators suggest, what they do not establish, and which additional confirmation would be needed.
+    """.trimIndent().take(24_000)
 }
