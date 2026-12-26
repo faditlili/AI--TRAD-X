@@ -110,7 +110,12 @@ class ProviderExecutionCoordinatorTest {
             RetryPolicy(maxAttempts = 2, initialDelayMillis = 1, maxDelayMillis = 1),
             ProviderFallbackPolicy(allowFallback = true, maximumFallbacks = 1)
         )
-        val disabled = fallbackCoordinator.execute(
+        val noFallbackCoordinator = ProviderExecutionCoordinator(
+            ProviderRouter(ProviderSelectionPolicy(allowRemote = true)),
+            RetryPolicy(maxAttempts = 2, initialDelayMillis = 1, maxDelayMillis = 1),
+            ProviderFallbackPolicy(allowFallback = false, maximumFallbacks = 1)
+        )
+        val disabled = noFallbackCoordinator.execute(
             request, listOf(firstConfig, secondConfig),
             listOf(adapter("p1") { firstCalls++; response() }, adapter("p2") { secondCalls++; response() }),
             listOf(health, secondHealth), emptyMap(), repeatSafe = true, nowMillis = { 100 },
