@@ -76,14 +76,6 @@ fun DashboardScreen() {
     val ready = primaryMarket?.status == AnalysisDataStatus.READY
     // Never surface stale/rejected indicator values as current market intelligence.
     val validatedMarket = primaryMarket?.takeIf { ready }
-    val regime = validatedMarket?.regime?.regime?.name?.replace('_', ' ')
-    val atrPercent = validatedMarket?.indicators
-        ?.firstOrNull { it.name == "ATR_PERCENT" }?.value?.takeIf { it.isFinite() && it >= 0.0 }
-    val volatility = atrPercent?.let { "%.2f%% ATR".format(java.util.Locale.US, it) }
-    val coverage = marketSnapshot?.let { snapshot ->
-        val verified = snapshot.instruments.count { it.analysis?.status == AnalysisDataStatus.READY }
-        "$verified/${snapshot.instruments.size} markets"
-    }
     val signal = validatedMarket?.confluence
     val signalText = when {
         !ready -> "Waiting for verified market history."
