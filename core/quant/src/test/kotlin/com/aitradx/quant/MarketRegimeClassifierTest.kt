@@ -1,6 +1,7 @@
 package com.aitradx.quant
 
 import com.aitradx.market.Candle
+import com.aitradx.market.StaleDataPolicy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -24,6 +25,31 @@ class MarketRegimeClassifierTest {
     @Test fun identifiesDirectionalDowntrend() {
         val result = MarketRegimeClassifier().classify(trend(up = false))
         assertEquals(MarketRegime.TRENDING_DOWN, result.regime)
+    }
+
+    @Test fun rejectsStaleCandleBatch() {
+        val result = MarketRegimeClassifier().classify(
+            trend(), receivedAtMillis = 1_000L, nowMillis = 5_001L,
+            stalePolicy = StaleDataPolicy(maxAgeMillis = 4_000L)
+        )
+        assertEquals(MarketRegime.UNCLASSIFIED, result.regime)
+        assertEquals("market candle batch is stale or future-dated", result.reasons.single())
+    }
+
+    @Test fun rejectsFutureDatedCandleBatch() {
+        val result = MarketRegimeClassifier().classify(
+            trend(), receivedAtMillis = 2_000L, nowMillis = 1_999L,
+            stalePolicy = StaleDataPolicy(maxAgeMillis = 4_000L)
+        )
+        assertEquals(MarketRegime.UNCLASSIFIED, result.regime)
+    }
+
+    @Test fun acceptsFreshCandleBatch() {
+        val result = MarketRegimeClassifier().classify(
+            trend(), receivedAtMillis = 2_000L, nowMillis = 5_000L,
+            stalePolicy = StaleDataPolicy(maxAgeMillis = 4_000L)
+        )
+        assertEquals(MarketRegime.TRENDING_UP, result.regime)
     }
 
     @Test fun rejectsInsufficientHistory() {

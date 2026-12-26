@@ -3,6 +3,7 @@ package com.aitradx.quant
 import com.aitradx.market.Candle
 import com.aitradx.market.CandleInterval
 import com.aitradx.market.CandleValidator
+import com.aitradx.market.StaleDataPolicy
 
 enum class MarketRegime { TRENDING_UP, TRENDING_DOWN, RANGE, HIGH_VOLATILITY, UNCLASSIFIED }
 
@@ -31,6 +32,25 @@ data class MarketRegimePolicy(
 
 /** Classifies only a single, contiguous, validated closed-candle series. */
 class MarketRegimeClassifier(private val policy: MarketRegimePolicy = MarketRegimePolicy()) {
+    /**
+     * Freshness-aware entry point for live/provider data. The receive timestamp
+     * must belong to this exact candle batch.
+     */
+    fun classify(
+        candles: List<Candle>,
+        receivedAtMillis: Long,
+        nowMillis: Long,
+        stalePolicy: StaleDataPolicy
+    ): MarketRegimeResult {
+        if (receivedAtMillis < 0 || nowMillis < 0) {
+            return unclassified("invalid data freshness timestamps")
+        }
+        if (stalePolicy.isStale(receivedAtMillis, nowMillis)) {
+            return unclassified("market candle batch is stale or future-dated")
+        }
+        return classify(candles)
+    }
+
     fun classify(candles: List<Candle>): MarketRegimeResult {
         val closed = candles.filter { it.isClosed }
         val minimum = maxOf(policy.adxPeriod * 2 + 1, policy.slowEmaPeriod, 2)
