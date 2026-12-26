@@ -61,6 +61,8 @@ class BinanceMarketStreamController(
     private val mutableHealth = MutableStateFlow(MarketStreamHealth())
     val health: StateFlow<MarketStreamHealth> = mutableHealth.asStateFlow()
     private var ownerJob: Job? = null
+    // Monotonic identity prevents a cancelled owner from publishing state after a restart.
+    private var ownerGeneration: Long = 0L
     @Volatile private var activeSession: BinanceWebSocketSession? = null
 
     init { require(historyBars >= 60L) }
@@ -68,7 +70,9 @@ class BinanceMarketStreamController(
     @Synchronized
     fun start() {
         if (ownerJob?.isActive == true) return
-        ownerJob = scope.launch { runConnectionLoop() }
+        ownerGeneration = Math.incrementExact(ownerGeneration)
+        val generation = ownerGeneration
+        ownerJob = scope.launch { runConnectionLoop(generation) }
     }
 
     /**
@@ -77,23 +81,26 @@ class BinanceMarketStreamController(
      */
     @Synchronized
     fun stopImmediately() {
+        // Invalidate the old owner before cancellation; it may still be unwinding on IO.
+        ownerGeneration = Math.incrementExact(ownerGeneration)
         val session = activeSession
         activeSession = null
         val job = ownerJob
         ownerJob = null
+        mutableHealth.value = MarketStreamHealth(phase = MarketStreamPhase.OFFLINE)
         // Cancellation must still happen if the platform socket close reports an error.
         runCatching { session?.close() }
         job?.cancel()
-        mutableHealth.value = MarketStreamHealth(phase = MarketStreamPhase.OFFLINE)
     }
 
     suspend fun stop() {
-        val (session, job) = synchronized(this) {
+        val (session, job, stopGeneration) = synchronized(this) {
+            ownerGeneration = Math.incrementExact(ownerGeneration)
             val currentSession = activeSession
             activeSession = null
             val currentJob = ownerJob
             ownerJob = null
-            currentSession to currentJob
+            Triple(currentSession, currentJob, ownerGeneration)
         }
         // A socket-close failure must never prevent coroutine cancellation and owner cleanup.
         runCatching { session?.close() }
@@ -102,24 +109,24 @@ class BinanceMarketStreamController(
             // A newer start may have installed a new owner while the old one was joining.
             // Never let this stale stop overwrite that owner's CONNECTING/CONNECTED state.
             synchronized(this@BinanceMarketStreamController) {
-                if (ownerJob == null) {
+                if (ownerGeneration == stopGeneration && ownerJob == null) {
                     mutableHealth.value = MarketStreamHealth(phase = MarketStreamPhase.OFFLINE)
                 }
             }
         }
     }
 
-    private suspend fun runConnectionLoop() {
+    private suspend fun runConnectionLoop(ownerId: Long) {
         var attempt = 0
-        while (currentCoroutineContext().isActive) {
+        while (currentCoroutineContext().isActive && isCurrentOwner(ownerId)) {
             val signals = Channel<StreamSignal>(capacity = 128)
             var session: BinanceWebSocketSession? = null
             try {
-                mutableHealth.value = mutableHealth.value.copy(
+                publishHealth(ownerId, mutableHealth.value.copy(
                     phase = MarketStreamPhase.CONNECTING,
                     lastError = null,
                     reconnectAttempt = attempt
-                )
+                )))
                 val database = databaseProvider()
                 currentCoroutineContext().ensureActive()
                 val persistence = RoomMarketDataSyncPersistence(database)
@@ -147,6 +154,7 @@ class BinanceMarketStreamController(
                     // Keep connect inside the owner lock: stopImmediately cannot close a not-yet-
                     // connected session and then have this cancelled owner open it afterwards.
                     ownerContext.ensureActive()
+                    check(ownerGeneration == ownerId) { "market stream owner was superseded" }
                     activeSession = session
                     session.connect()
                 }
@@ -159,18 +167,18 @@ class BinanceMarketStreamController(
                         StreamSignal.Connected -> {
                             connected = true
                             attempt = 0
-                            mutableHealth.value = mutableHealth.value.copy(
+                            publishHealth(ownerId, mutableHealth.value.copy(
                                 phase = MarketStreamPhase.CONNECTED,
                                 lastError = null,
                                 reconnectAttempt = 0
-                            )
+                            )))
                         }
                         is StreamSignal.CandleUpdate -> when (val mapped = signal.result) {
                             is CandleMappingResult.Rejected -> {
-                                mutableHealth.value = mutableHealth.value.copy(
+                                publishHealth(ownerId, mutableHealth.value.copy(
                                     phase = MarketStreamPhase.DEGRADED,
                                     lastError = mapped.reasons.joinToString().take(MAX_ERROR_LENGTH)
-                                )
+                                )))
                             }
                             is CandleMappingResult.Accepted -> {
                                 val candle = mapped.candle
@@ -179,26 +187,26 @@ class BinanceMarketStreamController(
                                         persistence, symbol, interval
                                     ).accept(candle)) {
                                         is StreamCandleIngestionResult.Persisted -> {
-                                            mutableHealth.value = mutableHealth.value.copy(
+                                            publishHealth(ownerId, mutableHealth.value.copy(
                                                 phase = MarketStreamPhase.CONNECTED,
                                                 lastClosedCandleOpenTime = accepted.openTime,
                                                 lastError = null
-                                            )
+                                            )))
                                         }
                                         StreamCandleIngestionResult.Duplicate -> Unit
                                         is StreamCandleIngestionResult.BackfillRequired -> {
                                             backfillThrough(persistence, accepted, candle)
-                                            mutableHealth.value = mutableHealth.value.copy(
+                                            publishHealth(ownerId, mutableHealth.value.copy(
                                                 phase = MarketStreamPhase.CONNECTED,
                                                 lastClosedCandleOpenTime = candle.openTime,
                                                 lastError = null
-                                            )
+                                            )))
                                         }
                                         is StreamCandleIngestionResult.Rejected -> {
-                                            mutableHealth.value = mutableHealth.value.copy(
+                                            publishHealth(ownerId, mutableHealth.value.copy(
                                                 phase = MarketStreamPhase.DEGRADED,
                                                 lastError = accepted.reason.take(MAX_ERROR_LENGTH)
-                                            )
+                                            )))
                                         }
                                     }
                                 }
@@ -218,14 +226,14 @@ class BinanceMarketStreamController(
                 throw cancelled
             } catch (failure: Exception) {
                 attempt = (attempt + 1).coerceAtMost(MAX_RECONNECT_ATTEMPT)
-                mutableHealth.value = mutableHealth.value.copy(
+                publishHealth(ownerId, mutableHealth.value.copy(
                     phase = MarketStreamPhase.DEGRADED,
                     lastError = (failure.message ?: failure.javaClass.simpleName).take(MAX_ERROR_LENGTH),
                     reconnectAttempt = attempt
-                )
+                )))
             } finally {
                 signals.close()
-                session?.close()
+                runCatching { session?.close() }
                 synchronized(this) {
                     if (activeSession === session) activeSession = null
                 }
@@ -235,6 +243,16 @@ class BinanceMarketStreamController(
                 val exponent = (attempt - 1).coerceAtLeast(0).coerceAtMost(6)
                 delay((BASE_RECONNECT_DELAY_MILLIS * (1L shl exponent)).coerceAtMost(MAX_RECONNECT_DELAY_MILLIS))
             }
+        }
+    }
+
+    private fun isCurrentOwner(ownerId: Long): Boolean = synchronized(this) {
+        ownerGeneration == ownerId
+    }
+
+    private fun publishHealth(ownerId: Long, next: MarketStreamHealth) {
+        synchronized(this) {
+            if (ownerGeneration == ownerId) mutableHealth.value = next
         }
     }
 
