@@ -13,8 +13,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * Compact PRO-style market pulse. Values are deliberately supplied by the caller:
- * this component never fabricates market readings or treats missing data as zero.
+ * Compact market-pulse panel. Values are supplied by a validated data snapshot;
+ * missing values remain unavailable rather than being replaced with sample data.
  */
 @Composable
 fun ProVitalIndicatorsCard(
@@ -28,7 +28,7 @@ fun ProVitalIndicatorsCard(
     GlassCard(modifier) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -46,39 +46,57 @@ fun ProVitalIndicatorsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard(
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                VitalMetricCell(
                     "Market regime",
-                    regime ?: "—",
-                    if (regime == null) "Awaiting validated candles" else "Derived from closed candles",
+                    regime,
+                    "Closed-candle analysis",
                     Modifier.weight(1f)
                 )
-                MetricCard(
+                VitalMetricCell(
                     "Market breadth",
-                    breadth ?: "—",
-                    if (breadth == null) "Awaiting ticker snapshot" else "Advancers / valid symbols",
+                    breadth,
+                    "Advancers across valid symbols",
                     Modifier.weight(1f)
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard(
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                VitalMetricCell(
                     "Volatility",
-                    volatility ?: "—",
-                    if (volatility == null) "Not yet calculated" else "ATR / realized volatility",
+                    volatility,
+                    "ATR / realized volatility",
                     Modifier.weight(1f)
                 )
-                MetricCard(
+                VitalMetricCell(
                     "Feed coverage",
-                    coverage ?: "—",
-                    if (coverage == null) "No verified scan cycle" else "Successfully analyzed universe",
+                    coverage,
+                    "Verified scan coverage",
                     Modifier.weight(1f)
                 )
             }
             Text(
-                "Unavailable readings stay blank; stale or incomplete feeds must never be presented as live.",
+                "Missing or stale data is never shown as live.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+@Composable
+private fun VitalMetricCell(
+    label: String,
+    value: String?,
+    detail: String,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier.padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value ?: "—", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        Text(
+            if (value == null) "Awaiting verified data" else detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

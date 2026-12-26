@@ -1,6 +1,8 @@
 package com.aitradx.quant
 
 import com.aitradx.market.Candle
+import com.aitradx.market.CandleInterval
+import com.aitradx.market.CandleValidator
 
 enum class MarketRegime { TRENDING_UP, TRENDING_DOWN, RANGE, HIGH_VOLATILITY, UNCLASSIFIED }
 
@@ -27,24 +29,36 @@ data class MarketRegimePolicy(
     }
 }
 
-/** Classifies closed-candle regime; thresholds are configurable and not predictive guarantees. */
+/** Classifies only a single, contiguous, validated closed-candle series. */
 class MarketRegimeClassifier(private val policy: MarketRegimePolicy = MarketRegimePolicy()) {
     fun classify(candles: List<Candle>): MarketRegimeResult {
-        val rawClosed = candles.filter { it.isClosed }
-        val monotonic = rawClosed.zipWithNext().all { (a, b) -> b.closeTime > a.closeTime }
-        val closed = rawClosed.sortedBy { it.closeTime }
+        val closed = candles.filter { it.isClosed }
         val minimum = maxOf(policy.adxPeriod * 2 + 1, policy.slowEmaPeriod, 2)
-        if (closed.size < minimum || closed.any {
-                !it.close.isFinite() || !it.high.isFinite() || !it.low.isFinite() ||
-                    it.close <= 0.0 || it.high < it.low || it.close !in it.low..it.high
+        if (closed.size < minimum) return unclassified("insufficient closed-candle history")
+
+        if (closed.any { CandleValidator.validate(it).isNotEmpty() }) {
+            return unclassified("invalid candle in input series")
+        }
+        val first = closed.first()
+        if (closed.any { it.symbol != first.symbol || it.interval != first.interval }) {
+            return unclassified("mixed symbols or timeframes")
+        }
+        val interval = CandleInterval.fromWire(first.interval)
+            ?: return unclassified("unsupported candle timeframe")
+        if (closed.any { it.closeTime - it.openTime + 1L != interval.durationMillis }) {
+            return unclassified("candle duration does not match timeframe")
+        }
+        if (closed.zipWithNext().any { (a, b) ->
+                b.openTime <= a.openTime || b.closeTime <= a.closeTime
             }) {
-            return MarketRegimeResult(MarketRegime.UNCLASSIFIED, null, null, null, null,
-                listOf("insufficient or invalid closed-candle data"))
+            return unclassified("non-monotonic or duplicate candle timestamps")
         }
-        if (!monotonic) {
-            return MarketRegimeResult(MarketRegime.UNCLASSIFIED, null, null, null, null,
-                listOf("non-monotonic candle timestamps"))
+        if (closed.zipWithNext().any { (a, b) ->
+                b.openTime - a.openTime != interval.durationMillis
+            }) {
+            return unclassified("missing or irregular candles in input series")
         }
+
         val adx = AverageDirectionalIndex(policy.adxPeriod).calculate(closed)
         val atr = AverageTrueRange(policy.adxPeriod).calculate(closed)
         val last = closed.last().close
@@ -52,9 +66,12 @@ class MarketRegimeClassifier(private val policy: MarketRegimePolicy = MarketRegi
         val fast = ExponentialMovingAverage(policy.fastEmaPeriod).calculate(closed)
         val slow = ExponentialMovingAverage(policy.slowEmaPeriod).calculate(closed)
         if (listOf(adx, atrPct, fast, slow).any { it == null || !it.isFinite() }) {
-            return MarketRegimeResult(MarketRegime.UNCLASSIFIED, adx, atrPct, fast, slow,
-                listOf("indicator values unavailable"))
+            return MarketRegimeResult(
+                MarketRegime.UNCLASSIFIED, adx, atrPct, fast, slow,
+                listOf("indicator values unavailable")
+            )
         }
+
         val regime = when {
             atrPct!! > policy.maximumAtrPercent -> MarketRegime.HIGH_VOLATILITY
             adx!! < policy.minimumTrendAdx -> MarketRegime.RANGE
@@ -71,4 +88,8 @@ class MarketRegimeClassifier(private val policy: MarketRegimePolicy = MarketRegi
         }
         return MarketRegimeResult(regime, adx, atrPct, fast, slow, listOf(reason))
     }
+
+    private fun unclassified(reason: String) = MarketRegimeResult(
+        MarketRegime.UNCLASSIFIED, null, null, null, null, listOf(reason)
+    )
 }

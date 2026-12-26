@@ -31,12 +31,12 @@ fun DashboardScreen() {
 
         RiskStatusCard(
             "PROTECTION STATUS",
-            "Paper-first safety is active. Live order execution is disabled.",
+            "Paper-first mode. Live order execution is disabled.",
             false,
             Modifier.fillMaxWidth()
         )
 
-        SectionHeader("PRO market pulse")
+        SectionHeader("Market pulse")
         ProVitalIndicatorsCard(
             regime = null,
             breadth = null,
@@ -48,23 +48,16 @@ fun DashboardScreen() {
 
         SectionHeader("System overview")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricCard("Market feeds", "Offline", "No provider snapshot", Modifier.weight(1f))
-            MetricCard("Local models", "0 loaded", "GGUF / MLC runtime", Modifier.weight(1f))
+            MetricCard("Market feeds", "Offline", "No provider connected", Modifier.weight(1f))
+            MetricCard("Local models", "0 loaded", "GGUF / MLC", Modifier.weight(1f))
         }
 
         SectionHeader("Device status")
         DeviceHealthCard(
             memory = "Awaiting snapshot",
-            thermal = "Monitoring enabled",
+            thermal = "Not sampled",
             network = "Not connected",
             modifier = Modifier.fillMaxWidth()
-        )
-
-        SectionHeader("Safety boundary")
-        Text(
-            "Indicators become available only after validated market data and connected runtime services are wired into the dashboard. Missing data is never replaced with sample values.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

@@ -36,4 +36,23 @@ class MarketRegimeClassifierTest {
         ).classify(trend())
         assertEquals(MarketRegime.HIGH_VOLATILITY, result.regime)
     }
+
+    @Test fun rejectsMixedSymbols() {
+        val candles = trend().toMutableList()
+        candles[candles.lastIndex] = candles.last().copy(symbol = "ETHUSDT")
+        assertEquals(MarketRegime.UNCLASSIFIED, MarketRegimeClassifier().classify(candles).regime)
+    }
+
+    @Test fun rejectsMissingCandles() {
+        val candles = trend().filterIndexed { index, _ -> index != 40 }
+        assertEquals(MarketRegime.UNCLASSIFIED, MarketRegimeClassifier().classify(candles).regime)
+    }
+
+    @Test fun rejectsUnsortedCandles() {
+        val candles = trend().toMutableList()
+        val temp = candles[10]
+        candles[10] = candles[11]
+        candles[11] = temp
+        assertEquals(MarketRegime.UNCLASSIFIED, MarketRegimeClassifier().classify(candles).regime)
+    }
 }

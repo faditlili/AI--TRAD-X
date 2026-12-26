@@ -9,12 +9,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun PortfolioSummaryCard(equity: String, openPositions: Int, mode: String, modifier: Modifier = Modifier) {
+fun PortfolioSummaryCard(
+    equity: String,
+    openPositions: Int?,
+    mode: String,
+    modifier: Modifier = Modifier
+) {
     GlassCard(modifier) {
         Column(Modifier.padding(18.dp)) {
             Text("PAPER PORTFOLIO", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text(equity, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-            Text("$openPositions open positions · $mode", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val positionsLabel = openPositions?.let { "$it open positions" } ?: "Positions unavailable"
+            Text("$positionsLabel · $mode", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
