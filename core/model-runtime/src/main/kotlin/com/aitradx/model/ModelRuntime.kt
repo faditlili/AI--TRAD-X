@@ -1,8 +1,9 @@
 package com.aitradx.model
 
-import java.io.File
-
-class ModelRuntime(private val backends: Map<ModelFormat, ModelBackend>) {
+class ModelRuntime(
+    private val backends: Map<ModelFormat, ModelBackend>,
+    private val artifactStager: VerifiedFileArtifactStager
+) {
     private var active: ModelArtifact? = null
 
     init {
@@ -15,22 +16,20 @@ class ModelRuntime(private val backends: Map<ModelFormat, ModelBackend>) {
     fun load(artifact: ModelArtifact, budgetBytes: Long) {
         require(budgetBytes > 0)
         require(artifact.sizeBytes <= budgetBytes) { "Model artifact exceeds the granted memory budget" }
-        val backend = backends[artifact.format] ?: error("unsupported model format")
-        if (active == artifact) return
+        require(backends.containsKey(artifact.format)) { "unsupported model format" }
 
-        // Verify the complete artifact before releasing the currently loaded model.
-        val file = File(artifact.localPath)
-        require(file.isFile && file.canRead()) { "model artifact is not a readable local file" }
-        require(file.length() == artifact.sizeBytes) { "model artifact size mismatch" }
-        require(ModelArtifactVerifier.verify(file, artifact.sha256)) { "model artifact checksum mismatch" }
+        // Stage and verify a private immutable copy before disturbing the active model.
+        val staged = artifactStager.stage(artifact)
+        if (active == staged) return
 
         val previous = active
         active = null
         previous?.let { backends.getValue(it.format).unload() }
 
+        val backend = backends.getValue(staged.format)
         try {
-            backend.load(artifact, budgetBytes)
-            active = artifact
+            backend.load(staged, budgetBytes)
+            active = staged
         } catch (failure: Throwable) {
             // Native backends may allocate partially before failing; best-effort cleanup is mandatory.
             runCatching { backend.unload() }

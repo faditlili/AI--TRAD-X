@@ -13,8 +13,10 @@ private class FakeBackend : ModelBackend {
     var loaded = false
     var failLoad = false
     var loadCalls = 0
+    var lastLoadedArtifact: ModelArtifact? = null
     override fun load(artifact: ModelArtifact, memoryBudgetBytes: Long) {
         loadCalls++
+        lastLoadedArtifact = artifact
         loaded = true
         if (failLoad) error("native initialization failed")
     }
@@ -24,23 +26,37 @@ private class FakeBackend : ModelBackend {
 
 class ModelRuntimeTest {
     @Test
-    fun loadsGeneratesAndUnloadsVerifiedArtifact() {
-        withArtifact { artifact ->
+    fun loadsGeneratesAndUnloadsVerifiedStagedArtifact() {
+        withArtifact { artifact, cache ->
             val backend = FakeBackend()
-            val runtime = ModelRuntime(mapOf(ModelFormat.GGUF to backend))
+            val runtime = ModelRuntime(mapOf(ModelFormat.GGUF to backend), VerifiedFileArtifactStager(cache))
             runtime.load(artifact, artifact.sizeBytes + 100)
             assertEquals("ok", runtime.generate("hello", 10))
+            assertTrue(File(backend.lastLoadedArtifact!!.localPath).canonicalPath.startsWith(cache.canonicalPath))
             runtime.unload()
             assertFalse(backend.loaded)
         }
     }
 
     @Test
+    fun sourceMutationAfterStagingDoesNotChangeBackendInput() {
+        withArtifact { artifact, cache ->
+            val stager = VerifiedFileArtifactStager(cache)
+            val staged = stager.stage(artifact)
+            File(artifact.localPath).writeText("tampered-after-stage")
+            assertTrue(ModelArtifactVerifier.verify(File(staged.localPath), artifact.sha256))
+            val backend = FakeBackend()
+            ModelRuntime(mapOf(ModelFormat.GGUF to backend), stager).load(artifact, 1_000)
+            assertEquals(staged.localPath, backend.lastLoadedArtifact!!.localPath)
+        }
+    }
+
+    @Test
     fun rejectsModifiedArtifactBeforeBackendLoad() {
-        withArtifact { artifact ->
+        withArtifact { artifact, cache ->
             File(artifact.localPath).writeText("tampered")
             val backend = FakeBackend()
-            val runtime = ModelRuntime(mapOf(ModelFormat.GGUF to backend))
+            val runtime = ModelRuntime(mapOf(ModelFormat.GGUF to backend), VerifiedFileArtifactStager(cache))
             assertFailsWith<IllegalArgumentException> { runtime.load(artifact, 1_000) }
             assertEquals(0, backend.loadCalls)
         }
@@ -48,9 +64,9 @@ class ModelRuntimeTest {
 
     @Test
     fun rejectsArtifactLargerThanGrantedBudget() {
-        withArtifact { artifact ->
+        withArtifact { artifact, cache ->
             val backend = FakeBackend()
-            val runtime = ModelRuntime(mapOf(ModelFormat.GGUF to backend))
+            val runtime = ModelRuntime(mapOf(ModelFormat.GGUF to backend), VerifiedFileArtifactStager(cache))
             assertFailsWith<IllegalArgumentException> { runtime.load(artifact, artifact.sizeBytes - 1) }
             assertEquals(0, backend.loadCalls)
         }
@@ -58,9 +74,9 @@ class ModelRuntimeTest {
 
     @Test
     fun cleansPartiallyInitializedBackendWhenLoadFails() {
-        withArtifact { artifact ->
+        withArtifact { artifact, cache ->
             val backend = FakeBackend().apply { failLoad = true }
-            val runtime = ModelRuntime(mapOf(ModelFormat.GGUF to backend))
+            val runtime = ModelRuntime(mapOf(ModelFormat.GGUF to backend), VerifiedFileArtifactStager(cache))
             assertFailsWith<IllegalStateException> { runtime.load(artifact, 1_000) }
             assertFalse(backend.loaded)
             assertFailsWith<IllegalStateException> { runtime.generate("hello", 2) }
@@ -69,18 +85,22 @@ class ModelRuntimeTest {
 
     @Test
     fun rejectsGenerationWithoutModel() {
-        assertFailsWith<IllegalStateException> { ModelRuntime(emptyMap()).generate("hello", 2) }
+        assertFailsWith<IllegalStateException> {
+            ModelRuntime(emptyMap(), VerifiedFileArtifactStager(createTempDir())).generate("hello", 2)
+        }
     }
 
-    private fun withArtifact(block: (ModelArtifact) -> Unit) {
+    private fun withArtifact(block: (ModelArtifact, File) -> Unit) {
         val file = File.createTempFile("aitradx-model", ".gguf")
+        val cache = createTempDir(prefix = "aitradx-cache")
         try {
             file.writeBytes("verified-model-fixture".toByteArray())
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
-            block(ModelArtifact("m", "Model", ModelFormat.GGUF, file.absolutePath, file.length(), digest))
+            block(ModelArtifact("m", "Model", ModelFormat.GGUF, file.absolutePath, file.length(), digest), cache)
         } finally {
             file.delete()
+            cache.deleteRecursively()
         }
     }
 }
