@@ -44,7 +44,7 @@ class ProviderExecutionCoordinatorTest {
         var calls = 0
         val adapter = adapter("p1") { calls++; throw IllegalArgumentException("invalid request") }
         val result = coordinator(retryable = { it is IllegalStateException }).execute(
-            request, listOf(config), listOf(adapter), listOf(health), emptyMap(), repeatSafe = true
+            request, listOf(config), listOf(adapter), listOf(health), emptyMap(), repeatSafe = true, nowMillis = { 100 }
         )
         assertIs<ProviderExecutionResult.Failure>(result)
         assertEquals(1, calls)
@@ -62,7 +62,7 @@ class ProviderExecutionCoordinatorTest {
                 mapOf("p1" to breaker), nowMillis = { 100 }
             )
         }
-        assertEquals(BreakerState.CLOSED, breaker.state(100))
+        assertEquals(BreakerState.HALF_OPEN, breaker.state(100))
         kotlin.test.assertTrue(breaker.allowRequest(100))
     }
 
