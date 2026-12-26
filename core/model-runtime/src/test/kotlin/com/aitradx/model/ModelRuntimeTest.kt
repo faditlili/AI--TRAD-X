@@ -2,6 +2,7 @@ package com.aitradx.model
 
 import java.io.File
 import java.security.MessageDigest
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -110,13 +111,13 @@ class ModelRuntimeTest {
     @Test
     fun rejectsGenerationWithoutModel() {
         assertFailsWith<IllegalStateException> {
-            ModelRuntime(emptyMap(), VerifiedFileArtifactStager(createTempDir())).generate("hello", 2)
+            ModelRuntime(emptyMap(), VerifiedFileArtifactStager(Files.createTempDirectory("aitradx-empty-cache").toFile())).generate("hello", 2)
         }
     }
 
     private fun withArtifact(block: (ModelArtifact, File) -> Unit) {
         val file = File.createTempFile("aitradx-model", ".gguf")
-        val cache = createTempDir(prefix = "aitradx-cache")
+        val cache = Files.createTempDirectory("aitradx-cache").toFile()
         try {
             file.writeBytes("verified-model-fixture".toByteArray())
             val digest = MessageDigest.getInstance("SHA-256")
