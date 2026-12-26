@@ -8,12 +8,10 @@ import com.aitradx.strategy.MarketIntelligenceSnapshot
 import java.math.BigDecimal
 
 /**
- * The supported conversion from market intelligence to a paper order.
- *
- * Re-runs the advisory and final safety checks immediately before constructing
- * an order. Quantity is derived from exact risk sizing (never caller supplied),
- * and its estimated cash risk must fit within the final gate's proposed-loss
- * budget. This factory does not persist or execute orders.
+ * Converts an already-approved market decision into a paper order.
+ * Sizing is tied to the executable side of the supplied book (or a safer
+ * resting limit), and the stop must be on the loss side of that entry.
+ * This factory never persists or executes orders.
  */
 class SafetyGatedPaperOrderFactory(
     private val decisionEngine: TradeSignalDecisionEngine = TradeSignalDecisionEngine()
@@ -28,12 +26,12 @@ class SafetyGatedPaperOrderFactory(
         limitPrice: BigDecimal? = null,
         orderId: String
     ): PaperOrder? {
-        if (orderId.isBlank() || limitPrice?.let { it <= BigDecimal.ZERO } == true ||
-            sizingRequest.equity.compareTo(riskRequest.equity) != 0
+        if (orderId.isBlank() || nowMillis < 0L ||
+            limitPrice?.let { it <= BigDecimal.ZERO } == true ||
+            sizingRequest.equity.compareTo(riskRequest.equity) != 0 ||
+            riskRequest.proposedLoss <= BigDecimal.ZERO ||
+            orderBook.bids.isEmpty() || orderBook.asks.isEmpty()
         ) return null
-
-        val sizing = ExactRiskSizing.calculate(sizingRequest) ?: return null
-        if (sizing.estimatedCashRisk > riskRequest.proposedLoss) return null
 
         val decision = decisionEngine.decide(
             snapshot = snapshot,
@@ -54,6 +52,26 @@ class SafetyGatedPaperOrderFactory(
             TradeAction.HOLD -> return null
         }
         if (decision.symbol != snapshot.symbol || orderBook.symbol.value != snapshot.symbol) return null
+
+        val bestBid = BigDecimal.valueOf(orderBook.bids.first().price)
+        val bestAsk = BigDecimal.valueOf(orderBook.asks.first().price)
+        val executableReference = if (side == OrderSide.BUY) bestAsk else bestBid
+        val sizingEntry = sizingRequest.entry
+        if (limitPrice == null) {
+            if (sizingEntry.compareTo(executableReference) != 0) return null
+        } else {
+            if (sizingEntry.compareTo(limitPrice) != 0) return null
+            // A buy limit cannot fill above its limit; a sell limit cannot fill below it.
+            if (side == OrderSide.BUY && limitPrice > bestAsk) return null
+            if (side == OrderSide.SELL && limitPrice < bestBid) return null
+        }
+
+        if ((side == OrderSide.BUY && sizingRequest.stop >= sizingEntry) ||
+            (side == OrderSide.SELL && sizingRequest.stop <= sizingEntry)
+        ) return null
+
+        val sizing = ExactRiskSizing.calculate(sizingRequest) ?: return null
+        if (sizing.estimatedCashRisk > riskRequest.proposedLoss) return null
 
         val quantityAsDouble = sizing.quantity.toDouble()
         val limitAsDouble = limitPrice?.toDouble()
