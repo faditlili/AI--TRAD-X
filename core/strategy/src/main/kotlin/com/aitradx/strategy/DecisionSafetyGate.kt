@@ -39,19 +39,21 @@ class DecisionSafetyGate(
 
         val quality = MarketQualityGate.evaluate(orderBook, nowMillis, marketQualityPolicy)
         if (!quality.tradable) {
-            reasons += quality.reasons
+            reasons.addAll(quality.reasons)
             return DecisionSafetyResult(false, null, quality, null, reasons.distinct())
         }
 
         if (confluence.direction == Direction.NEUTRAL || confluence.blockedReasons.isNotEmpty()) {
-            reasons += if (confluence.blockedReasons.isEmpty()) {
-                "strategy consensus is neutral"
-            } else confluence.blockedReasons
+            if (confluence.blockedReasons.isEmpty()) {
+                reasons.add("strategy consensus is neutral")
+            } else {
+                reasons.addAll(confluence.blockedReasons)
+            }
             return DecisionSafetyResult(false, null, quality, null, reasons.distinct())
         }
 
         val risk = riskGate.evaluate(riskRequest)
-        if (!risk.allowed) reasons += risk.reasons
+        if (!risk.allowed) reasons.addAll(risk.reasons)
         return DecisionSafetyResult(
             approved = risk.allowed,
             direction = if (risk.allowed) confluence.direction else null,
