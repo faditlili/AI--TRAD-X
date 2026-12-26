@@ -1,8 +1,10 @@
 package com.aitradx.provider
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -122,6 +124,28 @@ class ProviderExecutionCoordinatorTest {
                 request, listOf(config), listOf(adapter("p1") { throw CancellationException("caller cancelled") }),
                 listOf(health), mapOf("p1" to breaker), nowMillis = { 100 }, quotaPolicies = policies("p1")
             )
+        }
+        assertEquals(BreakerState.HALF_OPEN, breaker.state(100))
+        kotlin.test.assertTrue(breaker.allowRequest(100))
+    }
+
+
+    @Test
+    fun parentTimeoutRemainsCallerCancellationAndReleasesProbe(): Unit = runBlocking {
+        val breaker = CircuitBreaker(1, 10)
+        breaker.recordFailure(0)
+        assertFailsWith<TimeoutCancellationException> {
+            withTimeout(25) {
+                coordinator().execute(
+                    request,
+                    listOf(config.copy(timeoutMillis = 1_000)),
+                    listOf(adapter("p1") { delay(1_000); response() }),
+                    listOf(health),
+                    mapOf("p1" to breaker),
+                    nowMillis = { 100 },
+                    quotaPolicies = policies("p1")
+                )
+            }
         }
         assertEquals(BreakerState.HALF_OPEN, breaker.state(100))
         kotlin.test.assertTrue(breaker.allowRequest(100))

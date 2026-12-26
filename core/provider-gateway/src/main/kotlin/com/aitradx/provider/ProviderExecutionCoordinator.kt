@@ -3,6 +3,8 @@ package com.aitradx.provider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -73,9 +75,15 @@ class ProviderExecutionCoordinator(
                 val response = try {
                     withTimeout(selected.timeoutMillis) { adapter.complete(request) }
                 } catch (timeout: TimeoutCancellationException) {
+                    // A parent/job timeout is caller cancellation, not a provider timeout.
+                    if (!currentCoroutineContext().isActive) {
+                        breaker?.recordNeutral()
+                        throw timeout
+                    }
                     breaker?.recordFailure(nowMillis())
-                    lastFailure = ProviderTimeoutException(selected.id, selected.timeoutMillis, timeout)
-                    if (!repeatSafe || attempt == attempts || !retryable(lastFailure!!)) break
+                    val timeoutFailure = ProviderTimeoutException(selected.id, selected.timeoutMillis, timeout)
+                    lastFailure = timeoutFailure
+                    if (!repeatSafe || attempt == attempts || !retryable(timeoutFailure)) break
                     delay(retryPolicy.delayForAttempt(attempt))
                     continue
                 } catch (cancelled: CancellationException) {
@@ -162,7 +170,8 @@ class ProviderQuotaPolicy(
         val maximumTotalTokens = Math.addExact(maximumInputTokens, maximumOutputTokens)
         val maximumSpend = ProviderCostEstimator.estimate(maximumInputTokens, maximumOutputTokens, pricing)
         val reservation = ProviderQuotaReservation(
-            reservationId = "${request.requestId}:${providerId}:${modelId}:${attempt}",
+            reservationId = listOf(request.requestId, providerId, modelId, attempt.toString())
+                .joinToString("|") { "${it.length}:$it" },
             requestId = request.requestId,
             providerId = providerId,
             modelId = modelId,
