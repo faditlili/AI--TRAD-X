@@ -13,7 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,7 +42,7 @@ fun AiStudioScreen() {
     val repository = remember(context) { ModelLibraryRepository(context) }
     val application = context.applicationContext as AiTradXApplication
     val runtime = remember(application) { application.modelRuntime }
-    val runtimeState by runtime.state.collectAsState()
+    val runtimeState by runtime.state.collectAsStateWithLifecycle()
     val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
     val powerManager = remember(context) { context.getSystemService(PowerManager::class.java) }
     val scope = rememberCoroutineScope()
