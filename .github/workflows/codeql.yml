@@ -48,6 +48,19 @@ jobs:
           languages: java-kotlin
           tools: latest
           build-mode: manual
+      # CodeQL 2.27.7 rejects Kotlin 2.5.0. Build the unchanged source tree
+      # with the newest supported compiler and its matching AGP solely for extraction.
+      # The production Android CI continues to use Kotlin 2.5.0 + AGP 9.4.0.
+      - name: Prepare CodeQL-compatible build toolchain
+        run: |
+          sed -i \
+            -e 's/version "9.4.0" apply false/version "9.3.1" apply false/g' \
+            -e 's/version "2.5.0" apply false/version "2.4.21" apply false/g' \
+            build.gradle.kts
+          ! grep -q 'version "9.4.0" apply false' build.gradle.kts
+          ! grep -q 'version "2.5.0" apply false' build.gradle.kts
+          test "$(grep -c 'version "9.3.1" apply false' build.gradle.kts)" -eq 2
+          test "$(grep -c 'version "2.4.21" apply false' build.gradle.kts)" -eq 2
       - name: Build Android and Kotlin modules for CodeQL extraction
         run: gradle --no-daemon :app:assembleDebug
       - uses: github/codeql-action/analyze@v4
