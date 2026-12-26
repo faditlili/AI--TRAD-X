@@ -110,14 +110,13 @@ fun DashboardScreen() {
                         ready -> VitalLightState.DEGRADED
                         primaryMarket?.status == AnalysisDataStatus.STALE -> VitalLightState.DEGRADED
                         primaryMarket?.status == AnalysisDataStatus.INVALID -> VitalLightState.ERROR
-                        marketSnapshot != null -> VitalLightState.OFFLINE
                         else -> VitalLightState.UNKNOWN
                     },
                     detail = when {
                         ready -> "Verified REST closed-candle history is available. A healthy live WebSocket stream has not yet been proven."
                         primaryMarket?.status == AnalysisDataStatus.STALE -> "The latest market analysis is stale. It must not be treated as a live feed."
                         primaryMarket?.status == AnalysisDataStatus.INVALID -> "The latest market history failed validation and is excluded from decisions."
-                        marketSnapshot != null -> "No usable verified market snapshot is available."
+                        marketSnapshot != null -> "A market response exists, but it contains no usable verified snapshot. Connectivity is not inferred from this condition."
                         else -> "No successful market snapshot has been observed yet."
                     }
                 ),
@@ -207,7 +206,7 @@ fun DashboardScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MetricCard(
                 "Market feed",
-                if (ready) "Connected" else "Unavailable",
+                if (ready) "History ready" else "Unavailable",
                 primaryMarket?.let { it.status.name } ?: "No verified snapshot",
                 Modifier.weight(1f)
             )
