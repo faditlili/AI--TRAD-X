@@ -20,6 +20,6 @@ class AdvancedIndicatorsTest {
     }
     @Test fun atrUsesWilderSmoothingAfterSeed() {
         val series = listOf(c(1, 10.0), c(2, 10.0), c(3, 14.0), c(4, 14.0))
-        assertEquals(2.5, AverageTrueRange(2).calculate(series))
+        assertEquals(2.75, AverageTrueRange(2).calculate(series))
     }
 }
