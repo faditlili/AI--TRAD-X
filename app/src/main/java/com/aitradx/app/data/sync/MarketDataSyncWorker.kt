@@ -31,7 +31,7 @@ class MarketDataSyncWorker(
         val app = applicationContext as? AiTradXApplication ?: return Result.failure()
         return try {
             val database = app.database().get(30, TimeUnit.SECONDS)
-            val watchlist = MarketWatchlistRepository(app).refresh()
+            val watchlist = MarketWatchlistRepository(app, providedDatabase = database).refresh()
             if (watchlist.instruments.any { it.analysis?.status == AnalysisDataStatus.READY }) {
                 Result.success()
             } else {

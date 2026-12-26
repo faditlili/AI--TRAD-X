@@ -43,12 +43,13 @@ data class MarketWatchlistSnapshot(val instruments: List<MarketInstrumentSnapsho
 /** Multi-symbol closed-candle watchlist; each instrument is independently validated and persisted. */
 class MarketWatchlistRepository(
     application: AiTradXApplication,
-    private val restClient: BinanceRestClient = BinanceRestClient()
+    private val restClient: BinanceRestClient = BinanceRestClient(),
+    private val providedDatabase: AiTradXDatabase? = null
 ) {
     private val databaseFuture = application.database()
 
     suspend fun refresh(): MarketWatchlistSnapshot {
-        val database = withContext(Dispatchers.IO) { databaseFuture.get() }
+        val database = providedDatabase ?: withContext(Dispatchers.IO) { databaseFuture.get() }
         val results = coroutineScope {
             SYMBOLS.map { symbol ->
                 async(Dispatchers.IO) { refreshInstrument(database, symbol) }
