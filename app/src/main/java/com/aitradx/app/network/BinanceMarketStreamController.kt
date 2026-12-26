@@ -126,7 +126,7 @@ class BinanceMarketStreamController(
                     phase = MarketStreamPhase.CONNECTING,
                     lastError = null,
                     reconnectAttempt = attempt
-                )))
+                ))
                 val database = databaseProvider()
                 currentCoroutineContext().ensureActive()
                 val persistence = RoomMarketDataSyncPersistence(database)
@@ -171,14 +171,14 @@ class BinanceMarketStreamController(
                                 phase = MarketStreamPhase.CONNECTED,
                                 lastError = null,
                                 reconnectAttempt = 0
-                            )))
+                            ))
                         }
                         is StreamSignal.CandleUpdate -> when (val mapped = signal.result) {
                             is CandleMappingResult.Rejected -> {
                                 publishHealth(ownerId, mutableHealth.value.copy(
                                     phase = MarketStreamPhase.DEGRADED,
                                     lastError = mapped.reasons.joinToString().take(MAX_ERROR_LENGTH)
-                                )))
+                                ))
                             }
                             is CandleMappingResult.Accepted -> {
                                 val candle = mapped.candle
@@ -191,7 +191,7 @@ class BinanceMarketStreamController(
                                                 phase = MarketStreamPhase.CONNECTED,
                                                 lastClosedCandleOpenTime = accepted.openTime,
                                                 lastError = null
-                                            )))
+                                            ))
                                         }
                                         StreamCandleIngestionResult.Duplicate -> Unit
                                         is StreamCandleIngestionResult.BackfillRequired -> {
@@ -200,13 +200,13 @@ class BinanceMarketStreamController(
                                                 phase = MarketStreamPhase.CONNECTED,
                                                 lastClosedCandleOpenTime = candle.openTime,
                                                 lastError = null
-                                            )))
+                                            ))
                                         }
                                         is StreamCandleIngestionResult.Rejected -> {
                                             publishHealth(ownerId, mutableHealth.value.copy(
                                                 phase = MarketStreamPhase.DEGRADED,
                                                 lastError = accepted.reason.take(MAX_ERROR_LENGTH)
-                                            )))
+                                            ))
                                         }
                                     }
                                 }
@@ -230,7 +230,7 @@ class BinanceMarketStreamController(
                     phase = MarketStreamPhase.DEGRADED,
                     lastError = (failure.message ?: failure.javaClass.simpleName).take(MAX_ERROR_LENGTH),
                     reconnectAttempt = attempt
-                )))
+                ))
             } finally {
                 signals.close()
                 runCatching { session?.close() }
