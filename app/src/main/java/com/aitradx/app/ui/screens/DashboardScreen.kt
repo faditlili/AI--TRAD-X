@@ -177,9 +177,14 @@ private fun indicatorValue(snapshot: MarketIntelligenceSnapshot?, name: String):
 
 private class MarketIntelligenceRepositoryProvider(application: AiTradXApplication) {
     private val database = application.database()
+    @Volatile private var repository: MarketIntelligenceRepository? = null
+
     suspend fun refresh(): MarketIntelligenceSnapshot {
         val db = withContext(Dispatchers.IO) { database.get() }
-        return MarketIntelligenceRepository(db).refresh()
+        val sharedRepository = repository ?: synchronized(this) {
+            repository ?: MarketIntelligenceRepository(db).also { repository = it }
+        }
+        return sharedRepository.refresh()
     }
 }
 
