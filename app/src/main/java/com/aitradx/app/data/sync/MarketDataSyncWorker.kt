@@ -34,7 +34,7 @@ class MarketDataSyncWorker(
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             if (error.isTransientSyncFailure()) Result.retry() else Result.failure()
         }
     }
