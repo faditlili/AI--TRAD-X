@@ -91,6 +91,7 @@ class ModelRuntime(
     private fun loadAfterDecision(artifact: ModelArtifact, decision: ModelLoadDecision) {
         require(backends.containsKey(artifact.format)) { "unsupported model format" }
         require(decision.allowed) { decision.reason }
+        val phaseBeforeLoad = mutableState.value.phase
         publish(ModelRuntimePhase.LOADING)
         try {
             // Verify and stage an immutable private copy before disturbing the active model.
@@ -160,7 +161,12 @@ class ModelRuntime(
             }
         } catch (failure: Throwable) {
             if (mutableState.value.lastErrorCode == null) {
-                publish(if (active == null) ModelRuntimePhase.FAILED else ModelRuntimePhase.READY, failure)
+                val failurePhase = when {
+                    active == null -> ModelRuntimePhase.FAILED
+                    phaseBeforeLoad == ModelRuntimePhase.FAILED -> ModelRuntimePhase.FAILED
+                    else -> ModelRuntimePhase.READY
+                }
+                publish(failurePhase, failure)
             }
             throw failure
         }
