@@ -118,25 +118,33 @@ private fun VitalIndicatorLight(
     val pulse by transition.animateFloat(
         initialValue = 0.42f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = when (indicator.state) {
-                    VitalLightState.ERROR -> 420
-                    VitalLightState.DEGRADED -> 1_500
-                    else -> 1_100
-                },
-                easing = LinearEasing
-            ),
-            repeatMode = RepeatMode.Reverse
-        ),
+        animationSpec = if (animated) {
+            infiniteRepeatable(
+                animation = tween(
+                    durationMillis = when (indicator.state) {
+                        VitalLightState.ERROR -> 420
+                        VitalLightState.DEGRADED -> 1_500
+                        else -> 1_100
+                    },
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Reverse
+            )
+        } else {
+            tween(durationMillis = 0)
+        },
         label = "pulse-${indicator.id}"
     )
     val rotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1_800, easing = LinearEasing)
-        ),
+        animationSpec = if (indicator.state == VitalLightState.ACTIVE) {
+            infiniteRepeatable(
+                animation = tween(1_800, easing = LinearEasing)
+            )
+        } else {
+            tween(durationMillis = 0)
+        },
         label = "rotation-${indicator.id}"
     )
 
