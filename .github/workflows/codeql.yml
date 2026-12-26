@@ -48,6 +48,56 @@ jobs:
           languages: java-kotlin
           tools: latest
           build-mode: manual
+      # CodeQL 2.27.7 rejects Kotlin 2.5.0. Build the unchanged source tree
+      # with the newest supported compiler and its matching AGP solely for extraction.
+      # The production Android CI continues to use Kotlin 2.5.0 + AGP 9.4.0.
+      - name: Prepare CodeQL-compatible build toolchain
+        run: |
+          sed -i \
+            -e 's/version "9.4.0" apply false/version "9.3.1" apply false/g' \
+            -e 's/version "2.5.0" apply false/version "2.4.21" apply false/g' \
+            build.gradle.kts
+          ! grep -q 'version "9.4.0" apply false' build.gradle.kts
+          ! grep -q 'version "2.5.0" apply false' build.gradle.kts
+          test "$(grep -c 'version "9.3.1" apply false' build.gradle.kts)" -eq 2
+          test "$(grep -c 'version "2.4.21" apply false' build.gradle.kts)" -eq 2
+      - name: Preflight Kotlin Gradle plugin artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          fetch_artifact() {
+            local path="$1"
+            local destination
+            destination="$(mktemp)"
+            for base in "https://repo.maven.apache.org/maven2" "https://plugins.gradle.org/m2"; do
+              if curl --fail --silent --show-error --location \
+                --retry 5 --retry-all-errors --retry-delay 2 \
+                "$base/$path" --output "$destination"; then
+                rm -f "$destination"
+                return 0
+              fi
+            done
+            rm -f "$destination"
+            echo "::error::Unable to retrieve published Gradle plugin artifact: $path"
+            return 1
+          }
+          fetch_artifact "org/jetbrains/kotlin/kotlin-gradle-plugin/2.4.21/kotlin-gradle-plugin-2.4.21.pom"
+          fetch_artifact "org/jetbrains/kotlin/kotlin-gradle-plugin/2.4.21/kotlin-gradle-plugin-2.4.21.jar"
+          fetch_artifact "org/jetbrains/kotlin/compose-compiler-gradle-plugin/2.4.21/compose-compiler-gradle-plugin-2.4.21.pom"
+          fetch_artifact "org/jetbrains/kotlin/compose-compiler-gradle-plugin/2.4.21/compose-compiler-gradle-plugin-2.4.21.jar"
       - name: Build Android and Kotlin modules for CodeQL extraction
-        run: gradle --no-daemon :app:assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --refresh-dependencies :app:assembleDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Gradle dependency/build attempt $attempt failed; retrying."
+              sleep $((attempt * 15))
+            fi
+          done
+          echo "::error::CodeQL extraction build failed after three attempts."
+          exit 1
       - uses: github/codeql-action/analyze@v4
