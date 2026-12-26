@@ -40,6 +40,7 @@ import com.aitradx.device.DeviceSnapshot
 import com.aitradx.model.ModelRuntimePhase
 import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.strategy.MarketIntelligenceSnapshot
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 
 private const val DEVICE_REFRESH_INTERVAL_MILLIS = 15_000L
@@ -49,12 +50,27 @@ private const val MARKET_REFRESH_INTERVAL_MILLIS = 60_000L
 fun DashboardScreen() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val app = remember(context) { context.applicationContext as AiTradXApplication }
     val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
-    val marketRepository = remember(context) {
-        MarketWatchlistRepository(context.applicationContext as AiTradXApplication)
-    }
-    val modelRuntime = remember(context) { (context.applicationContext as AiTradXApplication).modelRuntime }
+    val marketRepository = remember(context) { MarketWatchlistRepository(app) }
+    val modelRuntime = remember(context) { app.modelRuntime }
+    val streamController = remember(context) { app.marketStreamController }
     val modelRuntimeState by modelRuntime.state.collectAsStateWithLifecycle()
+    val streamHealth by streamController.health.collectAsStateWithLifecycle()
+
+    produceState<Unit>(
+        initialValue = Unit, key1 = streamController, key2 = lifecycleOwner
+    ) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            streamController.start()
+            try {
+                awaitCancellation()
+            } finally {
+                streamController.stop()
+            }
+        }
+    }
+
     val deviceSnapshot by produceState<DeviceSnapshot?>(
         initialValue = null, key1 = deviceMonitor, key2 = lifecycleOwner
     ) {
@@ -110,18 +126,24 @@ fun DashboardScreen() {
                 VitalLight(
                     id = "market-data",
                     title = "Market data",
-                    state = when {
-                        ready -> VitalLightState.DEGRADED
-                        primaryMarket?.status == AnalysisDataStatus.STALE -> VitalLightState.DEGRADED
-                        primaryMarket?.status == AnalysisDataStatus.INVALID -> VitalLightState.ERROR
-                        else -> VitalLightState.UNKNOWN
+                    state = when (streamHealth.phase) {
+                        com.aitradx.app.network.MarketStreamPhase.CONNECTED -> VitalLightState.HEALTHY
+                        com.aitradx.app.network.MarketStreamPhase.CONNECTING -> VitalLightState.ACTIVE
+                        com.aitradx.app.network.MarketStreamPhase.DEGRADED -> VitalLightState.DEGRADED
+                        com.aitradx.app.network.MarketStreamPhase.OFFLINE -> VitalLightState.OFFLINE
+                        com.aitradx.app.network.MarketStreamPhase.UNKNOWN -> VitalLightState.UNKNOWN
                     },
-                    detail = when {
-                        ready -> "Verified REST closed-candle history is available. A healthy live WebSocket stream has not yet been proven."
-                        primaryMarket?.status == AnalysisDataStatus.STALE -> "The latest market analysis is stale. It must not be treated as a live feed."
-                        primaryMarket?.status == AnalysisDataStatus.INVALID -> "The latest market history failed validation and is excluded from decisions."
-                        marketSnapshot != null -> "A market response exists, but it contains no usable verified snapshot. Connectivity is not inferred from this condition."
-                        else -> "No successful market snapshot has been observed yet."
+                    detail = when (streamHealth.phase) {
+                        com.aitradx.app.network.MarketStreamPhase.CONNECTED ->
+                            "Binance kline stream is connected. Closed candles are persisted only after REST gap recovery."
+                        com.aitradx.app.network.MarketStreamPhase.CONNECTING ->
+                            "Synchronizing verified closed-candle history and establishing the live exchange stream."
+                        com.aitradx.app.network.MarketStreamPhase.DEGRADED ->
+                            "The live exchange stream is degraded and reconnecting. " + (streamHealth.lastError ?: "No further error detail.")
+                        com.aitradx.app.network.MarketStreamPhase.OFFLINE ->
+                            "The live market stream is stopped while the dashboard is inactive."
+                        com.aitradx.app.network.MarketStreamPhase.UNKNOWN ->
+                            "The live market stream has not reported a connection state yet."
                     }
                 ),
                 VitalLight(
@@ -178,10 +200,7 @@ fun DashboardScreen() {
             ),
             modifier = Modifier.fillMaxWidth()
         )
-        MarketWatchlistCard(
-            snapshot = marketSnapshot,
-            modifier = Modifier.fillMaxWidth()
-        )
+        MarketWatchlistCard(snapshot = marketSnapshot, modifier = Modifier.fillMaxWidth())
 
         AIAdvisoryCard(
             summary = signalText,
@@ -191,18 +210,8 @@ fun DashboardScreen() {
 
         SectionHeader("Quant engine")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricCard(
-                "RSI · 14",
-                indicatorValue(validatedMarket, "RSI_14"),
-                "Wilder momentum",
-                Modifier.weight(1f)
-            )
-            MetricCard(
-                "ADX · 14",
-                indicatorValue(validatedMarket, "ADX_14"),
-                "Trend strength",
-                Modifier.weight(1f)
-            )
+            MetricCard("RSI · 14", indicatorValue(validatedMarket, "RSI_14"), "Wilder momentum", Modifier.weight(1f))
+            MetricCard("ADX · 14", indicatorValue(validatedMarket, "ADX_14"), "Trend strength", Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MetricCard(
@@ -211,12 +220,7 @@ fun DashboardScreen() {
                 "12 / 26 / 9",
                 Modifier.weight(1f)
             )
-            MetricCard(
-                "VWAP",
-                indicatorValue(validatedMarket, "VWAP"),
-                "Volume weighted",
-                Modifier.weight(1f)
-            )
+            MetricCard("VWAP", indicatorValue(validatedMarket, "VWAP"), "Volume weighted", Modifier.weight(1f))
         }
 
         SectionHeader("System overview")
