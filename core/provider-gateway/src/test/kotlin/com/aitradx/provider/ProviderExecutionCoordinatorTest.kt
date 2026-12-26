@@ -117,7 +117,6 @@ class ProviderExecutionCoordinatorTest {
     fun propagatesCallerCancellationAndReleasesHalfOpenProbe(): Unit = runBlocking {
         val breaker = CircuitBreaker(1, 10)
         breaker.recordFailure(0)
-        breaker.allowRequest(10)
         assertFailsWith<CancellationException> {
             coordinator().execute(
                 request, listOf(config), listOf(adapter("p1") { throw CancellationException("caller cancelled") }),

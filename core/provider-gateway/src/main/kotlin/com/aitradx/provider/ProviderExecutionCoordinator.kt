@@ -162,7 +162,7 @@ class ProviderQuotaPolicy(
         val maximumTotalTokens = Math.addExact(maximumInputTokens, maximumOutputTokens)
         val maximumSpend = ProviderCostEstimator.estimate(maximumInputTokens, maximumOutputTokens, pricing)
         val reservation = ProviderQuotaReservation(
-            reservationId = "${request.requestId}:${providerId}:${attempt}",
+            reservationId = "${request.requestId}:${providerId}:${modelId}:${attempt}",
             requestId = request.requestId,
             providerId = providerId,
             modelId = modelId,
