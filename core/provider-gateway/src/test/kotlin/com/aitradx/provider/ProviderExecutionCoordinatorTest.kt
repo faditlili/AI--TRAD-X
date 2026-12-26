@@ -165,6 +165,26 @@ class ProviderExecutionCoordinatorTest {
     }
 
     @Test
+    fun quotaRejectionReleasesHalfOpenProbeWithoutRecordingFailure(): Unit = runBlocking {
+        val breaker = CircuitBreaker(1, 10)
+        breaker.recordFailure(0)
+        var calls = 0
+        val exhausted = ProviderQuotaPolicy(
+            QuotaLedger(QuotaBudget(0, 0, 0), "day"), TokenPricing(1, 1), 20
+        )
+        val result = coordinator().execute(
+            request, listOf(config), listOf(adapter("p1") { calls++; response() }),
+            listOf(health), mapOf("p1" to breaker), nowMillis = { 100 },
+            quotaPolicies = mapOf("p1" to exhausted)
+        )
+        assertIs<ProviderExecutionResult.Failure>(result)
+        assertIs<ProviderQuotaExceededException>((result as ProviderExecutionResult.Failure).cause)
+        assertEquals(0, calls)
+        assertEquals(BreakerState.HALF_OPEN, breaker.state(100))
+        kotlin.test.assertTrue(breaker.allowRequest(100))
+    }
+
+    @Test
     fun retainsReservationWhenProviderUsageIsUnknown(): Unit = runBlocking {
         val ledger = QuotaLedger(QuotaBudget(2, 100, 10_000), "day")
         val result = coordinator().execute(

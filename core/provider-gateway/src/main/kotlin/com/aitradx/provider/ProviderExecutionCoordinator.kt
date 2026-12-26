@@ -68,8 +68,9 @@ class ProviderExecutionCoordinator(
             for (attempt in 1..attempts) {
                 val reservation = quotaPolicy.reserve(request, selected.id, selected.model, attempt)
                 if (reservation == null) {
-                    // Quota rejection happens before dispatch: do not penalize the
-                    // provider breaker, and allow the outer loop to select a safe fallback.
+                    // No provider call occurred. Release a HALF_OPEN probe neutrally,
+                    // without recording a provider failure or resetting its cooldown.
+                    breaker?.recordNeutral()
                     lastFailure = ProviderQuotaExceededException(selected.id)
                     break
                 }
