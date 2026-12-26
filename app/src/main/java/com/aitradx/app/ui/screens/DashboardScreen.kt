@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.aitradx.app.AiTradXApplication
+import com.aitradx.app.service.MarketStreamForegroundService
 import com.aitradx.app.data.MarketWatchlistRepository
 import com.aitradx.app.data.MarketWatchlistSnapshot
 import com.aitradx.app.device.AndroidDeviceMonitor
@@ -40,7 +41,6 @@ import com.aitradx.device.DeviceSnapshot
 import com.aitradx.model.ModelRuntimePhase
 import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.strategy.MarketIntelligenceSnapshot
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 
 private const val DEVICE_REFRESH_INTERVAL_MILLIS = 15_000L
@@ -54,22 +54,8 @@ fun DashboardScreen() {
     val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
     val marketRepository = remember(context) { MarketWatchlistRepository(app) }
     val modelRuntime = remember(context) { app.modelRuntime }
-    val streamController = remember(context) { app.marketStreamController }
     val modelRuntimeState by modelRuntime.state.collectAsStateWithLifecycle()
-    val streamHealth by streamController.health.collectAsStateWithLifecycle()
-
-    produceState<Unit>(
-        initialValue = Unit, key1 = streamController, key2 = lifecycleOwner
-    ) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            streamController.start()
-            try {
-                awaitCancellation()
-            } finally {
-                streamController.stop()
-            }
-        }
-    }
+    val streamHealth by MarketStreamForegroundService.health.collectAsStateWithLifecycle()
 
     val deviceSnapshot by produceState<DeviceSnapshot?>(
         initialValue = null, key1 = deviceMonitor, key2 = lifecycleOwner
@@ -141,7 +127,7 @@ fun DashboardScreen() {
                         com.aitradx.app.network.MarketStreamPhase.DEGRADED ->
                             "The live exchange stream is degraded and reconnecting. " + (streamHealth.lastError ?: "No further error detail.")
                         com.aitradx.app.network.MarketStreamPhase.OFFLINE ->
-                            "The live market stream is stopped while the dashboard is inactive."
+                            "The background market feed is stopped. Start it explicitly from Settings to keep it active outside the dashboard."
                         com.aitradx.app.network.MarketStreamPhase.UNKNOWN ->
                             "The live market stream has not reported a connection state yet."
                     }

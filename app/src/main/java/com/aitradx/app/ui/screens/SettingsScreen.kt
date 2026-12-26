@@ -2,10 +2,13 @@ package com.aitradx.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -16,9 +19,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aitradx.app.device.AndroidConnectivityObserver
 import com.aitradx.app.device.AndroidDeviceMonitor
 import com.aitradx.app.device.NetworkStateListener
+import com.aitradx.app.service.MarketStreamForegroundService
 import com.aitradx.app.ui.components.DeviceHealthCard
 import com.aitradx.app.ui.components.SecurityStatusCard
 
@@ -26,6 +31,8 @@ import com.aitradx.app.ui.components.SecurityStatusCard
 fun SettingsScreen() {
     val context = LocalContext.current
     val snapshot = remember(context) { AndroidDeviceMonitor(context).capture() }
+    val serviceRunning by MarketStreamForegroundService.running.collectAsStateWithLifecycle()
+    val streamHealth by MarketStreamForegroundService.health.collectAsStateWithLifecycle()
     var networkLabel by remember { mutableStateOf("Checking") }
     var validated by remember { mutableStateOf(false) }
     val observer = remember(context) {
@@ -61,6 +68,35 @@ fun SettingsScreen() {
             "Not verified",
             "Not enforced by the database key",
             Modifier.fillMaxWidth()
+        )
+        Text("Background market feed", style = MaterialTheme.typography.titleLarge)
+        Text(
+            when {
+                !serviceRunning -> "Stopped · the stream runs only after you start it."
+                else -> when (streamHealth.phase) {
+                    com.aitradx.app.network.MarketStreamPhase.CONNECTED -> "Connected · Binance closed-candle stream is active."
+                    com.aitradx.app.network.MarketStreamPhase.CONNECTING -> "Connecting · synchronizing REST history first."
+                    com.aitradx.app.network.MarketStreamPhase.DEGRADED -> "Degraded · reconnecting. ${streamHealth.lastError ?: ""}"
+                    com.aitradx.app.network.MarketStreamPhase.OFFLINE -> "Offline"
+                    com.aitradx.app.network.MarketStreamPhase.UNKNOWN -> "Waiting for connection state."
+                }
+            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(
+                onClick = { MarketStreamForegroundService.start(context) },
+                enabled = !serviceRunning
+            ) { Text("Start background feed") }
+            OutlinedButton(
+                onClick = { MarketStreamForegroundService.stop(context) },
+                enabled = serviceRunning
+            ) { Text("Stop") }
+        }
+        Text(
+            "The feed uses an ongoing Android notification. Android and device manufacturers may still limit background work; on Android 15, data-sync foreground services have a six-hour limit per 24-hour period. This is not guaranteed 24/7 operation.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         DeviceHealthCard(
             memory,
