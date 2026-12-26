@@ -32,12 +32,14 @@ class VerifiedFileArtifactStager(private val cacheDirectory: File) {
             require(target.length() == artifact.sizeBytes && ModelArtifactVerifier.verify(target, artifact.sha256)) {
                 "existing staged artifact failed integrity verification"
             }
+            require(validFormatHeader(target, artifact.format)) { "staged model header is invalid for its declared format" }
             return artifact.copy(localPath = target.absolutePath)
         }
 
         val source = File(artifact.localPath)
         require(source.isFile && source.canRead()) { "model artifact is not a readable local file" }
         require(source.length() == artifact.sizeBytes) { "model artifact size mismatch" }
+        require(validFormatHeader(source, artifact.format)) { "model header is invalid for its declared format" }
 
         val temporary = File.createTempFile(".aitradx-stage-", ".part", root)
         try {
@@ -61,6 +63,7 @@ class VerifiedFileArtifactStager(private val cacheDirectory: File) {
             require(copied == artifact.sizeBytes && copiedHash.equals(artifact.sha256, ignoreCase = true)) {
                 "model artifact changed or failed checksum during staging"
             }
+            require(validFormatHeader(temporary, artifact.format)) { "staged model header is invalid for its declared format" }
             require(temporary.setReadable(true, true)) { "cannot set staged artifact read permission" }
             require(temporary.setWritable(false, false)) { "cannot make staged artifact read-only" }
 
@@ -68,12 +71,14 @@ class VerifiedFileArtifactStager(private val cacheDirectory: File) {
                 Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
             } catch (race: java.nio.file.FileAlreadyExistsException) {
                 require(target.isFile && target.length() == artifact.sizeBytes &&
-                    ModelArtifactVerifier.verify(target, artifact.sha256)) {
+                    ModelArtifactVerifier.verify(target, artifact.sha256) &&
+                    validFormatHeader(target, artifact.format)) {
                     "concurrent staged artifact failed integrity verification"
                 }
             }
             require(!Files.isSymbolicLink(target.toPath()) && target.isFile &&
-                target.length() == artifact.sizeBytes && ModelArtifactVerifier.verify(target, artifact.sha256)) {
+                target.length() == artifact.sizeBytes && ModelArtifactVerifier.verify(target, artifact.sha256) &&
+                validFormatHeader(target, artifact.format)) {
                 "staged artifact failed final integrity verification"
             }
             require(target.setReadable(true, true))
@@ -83,4 +88,11 @@ class VerifiedFileArtifactStager(private val cacheDirectory: File) {
             if (temporary.exists()) temporary.delete()
         }
     }
+
+    private fun validFormatHeader(file: File, format: ModelFormat): Boolean =
+        when (format) {
+            ModelFormat.GGUF -> GgufHeaderVerifier.verify(file)
+            // MLC and LiteRT need their own format-specific parsers before they are accepted.
+            ModelFormat.MLC, ModelFormat.LITERT, ModelFormat.UNKNOWN -> true
+        }
 }
