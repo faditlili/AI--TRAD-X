@@ -2,6 +2,7 @@ package com.aitradx.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -78,6 +79,9 @@ fun MarketsScreen() {
             }
         }
 
+        SectionHeader("Cross-asset risk · BTC benchmark")
+        CrossAssetRiskCard(watchlist)
+
         SectionHeader("Watchlist")
         if (watchlist == null) {
             LoadingState("Synchronizing verified market history", Modifier.fillMaxWidth())
@@ -108,6 +112,60 @@ fun MarketsScreen() {
                     change = change,
                     detail = detail,
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CrossAssetRiskCard(snapshot: MarketWatchlistSnapshot?) {
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val risk = snapshot?.crossAssetRisk
+            if (risk == null) {
+                Text(
+                    "Risk matrix unavailable",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    "At least three verified instruments and twenty aligned one-minute returns are required. Missing bars are not forward-filled.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    "Benchmark: ${risk.benchmarkSymbol} · as of ${risk.asOfTimestamp}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                risk.symbols.forEach { symbol ->
+                    val beta = risk.betaToBenchmark[symbol]
+                    val volatility = risk.annualizedVolatility[symbol]
+                    val correlation = risk.correlationMatrix[symbol]?.get(risk.benchmarkSymbol)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(symbol, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "β ${beta?.let { "%.2f".format(Locale.US, it) } ?: "—"}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            "ρ ${correlation?.let { "%.2f".format(Locale.US, it) } ?: "—"}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            "Vol ${volatility?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "—"}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                Text(
+                    "Historical one-minute returns · annualized using 365×24×60 periods · coverage varies by pair.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
