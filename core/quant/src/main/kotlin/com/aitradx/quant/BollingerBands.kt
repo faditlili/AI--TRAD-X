@@ -5,7 +5,7 @@ data class BandValues(val lower:Double,val middle:Double,val upper:Double)
 class BollingerBands(private val period:Int,private val deviations:Double=2.0) {
  init { require(period>1); require(deviations.isFinite() && deviations>0) }
  fun calculate(candles:List<Candle>):BandValues? {
-  val values=candles.filter{it.isClosed}.takeLast(period).map{it.close}
+  val values=IndicatorSeries.closed(candles)?.takeLast(period)?.map{it.close} ?: return null
   if(values.size<period) return null
   val mean=values.average()
   val variance=values.sumOf{(it-mean)*(it-mean)}/period
