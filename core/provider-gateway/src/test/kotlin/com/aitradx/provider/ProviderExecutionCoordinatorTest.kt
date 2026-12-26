@@ -14,7 +14,7 @@ class ProviderExecutionCoordinatorTest {
     private val health = ProviderHealth("p1", ProviderAvailability.HEALTHY, 100, 10, 0.0)
 
     @Test
-    fun executesSelectedProviderOnceByDefault() = runBlocking {
+    fun executesSelectedProviderOnceByDefault(): Unit = runBlocking {
         var calls = 0
         val adapter = adapter("p1") { calls++; response() }
         val result = coordinator().execute(request, listOf(config), listOf(adapter), listOf(health), emptyMap(), nowMillis = { 100 }, quotaPolicies = policies("p1"))
@@ -24,7 +24,7 @@ class ProviderExecutionCoordinatorTest {
     }
 
     @Test
-    fun requiresExplicitQuotaPolicyBeforeDispatch() = runBlocking {
+    fun requiresExplicitQuotaPolicyBeforeDispatch(): Unit = runBlocking {
         var calls = 0
         val result = coordinator().execute(
             request, listOf(config), listOf(adapter("p1") { calls++; response() }),
@@ -36,7 +36,7 @@ class ProviderExecutionCoordinatorTest {
     }
 
     @Test
-    fun reservesQuotaBeforeDispatchAndSettlesActualUsage() = runBlocking {
+    fun reservesQuotaBeforeDispatchAndSettlesActualUsage(): Unit = runBlocking {
         val ledger = QuotaLedger(QuotaBudget(2, 100, 10_000), "day")
         var calls = 0
         val adapter = adapter("p1") { calls++; ProviderResponse("ok", 10, 5, 1) }
@@ -54,7 +54,7 @@ class ProviderExecutionCoordinatorTest {
     }
 
     @Test
-    fun rejectsQuotaBeforeCallingProvider() = runBlocking {
+    fun rejectsQuotaBeforeCallingProvider(): Unit = runBlocking {
         val ledger = QuotaLedger(QuotaBudget(0, 0, 0), "day")
         var calls = 0
         val result = coordinator().execute(
@@ -68,7 +68,7 @@ class ProviderExecutionCoordinatorTest {
     }
 
     @Test
-    fun retainsReservationWhenProviderUsageIsUnknown() = runBlocking {
+    fun retainsReservationWhenProviderUsageIsUnknown(): Unit = runBlocking {
         val ledger = QuotaLedger(QuotaBudget(2, 100, 10_000), "day")
         val result = coordinator().execute(
             request, listOf(config), listOf(adapter("p1") { ProviderResponse("ok", null, null, 1) }),
@@ -82,7 +82,7 @@ class ProviderExecutionCoordinatorTest {
     }
 
     @Test
-    fun retriesReserveEachPotentiallyBillableAttemptSeparately() = runBlocking {
+    fun retriesReserveEachPotentiallyBillableAttemptSeparately(): Unit = runBlocking {
         val ledger = QuotaLedger(QuotaBudget(5, 500, 50_000), "day")
         var calls = 0
         val adapter = adapter("p1") {
@@ -103,7 +103,7 @@ class ProviderExecutionCoordinatorTest {
     }
 
     @Test
-    fun doesNotRetryPermanentFailure() = runBlocking {
+    fun doesNotRetryPermanentFailure(): Unit = runBlocking {
         var calls = 0
         val result = coordinator(retryable = { it is IllegalStateException }).execute(
             request, listOf(config), listOf(adapter("p1") { calls++; throw IllegalArgumentException("invalid request") }),
@@ -114,7 +114,7 @@ class ProviderExecutionCoordinatorTest {
     }
 
     @Test
-    fun propagatesCallerCancellationAndReleasesHalfOpenProbe() = runBlocking {
+    fun propagatesCallerCancellationAndReleasesHalfOpenProbe(): Unit = runBlocking {
         val breaker = CircuitBreaker(1, 10)
         breaker.recordFailure(0)
         breaker.allowRequest(10)
@@ -129,7 +129,7 @@ class ProviderExecutionCoordinatorTest {
     }
 
     @Test
-    fun timeoutIsReportedAsProviderFailure() = runBlocking {
+    fun timeoutIsReportedAsProviderFailure(): Unit = runBlocking {
         val slowConfig = config.copy(timeoutMillis = 5)
         val result = coordinator().execute(
             request, listOf(slowConfig), listOf(adapter("p1") { delay(100); response() }),
@@ -140,7 +140,7 @@ class ProviderExecutionCoordinatorTest {
     }
 
     @Test
-    fun fallsBackOnlyWhenExplicitlyEnabledAndRepeatSafe() = runBlocking {
+    fun fallsBackOnlyWhenExplicitlyEnabledAndRepeatSafe(): Unit = runBlocking {
         var fallbackCalls = 0
         val secondConfig = config.copy(id = "p2")
         val secondHealth = ProviderHealth("p2", ProviderAvailability.HEALTHY, 100, 20, 0.0)
@@ -163,7 +163,7 @@ class ProviderExecutionCoordinatorTest {
 
 
     @Test
-    fun settlementFailureNeverRetriesSuccessfulProviderCall() = runBlocking {
+    fun settlementFailureNeverRetriesSuccessfulProviderCall(): Unit = runBlocking {
         var calls = 0
         val store = object : ProviderQuotaReservationStore {
             override suspend fun reserve(
