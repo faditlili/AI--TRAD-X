@@ -22,7 +22,9 @@ class GgufHeaderVerifierTest {
             assertEquals(1L, inspection.tensorCount)
             assertEquals(1L, inspection.metadataCount)
             assertEquals(32L, inspection.alignment)
-            assertEquals(96L, inspection.tensorDataOffset)
+            // 24-byte header + 33-byte metadata + 40-byte tensor descriptor,
+            // rounded up to the next 32-byte GGUF alignment boundary.
+            assertEquals(128L, inspection.tensorDataOffset)
         }
         withFile { file ->
             GgufTestFixture.write(file, version = 2)
