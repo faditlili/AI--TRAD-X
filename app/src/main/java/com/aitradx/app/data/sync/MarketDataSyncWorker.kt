@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.aitradx.app.AiTradXApplication
 import com.aitradx.app.data.MarketWatchlistRepository
+import com.aitradx.app.data.MarketWatchlistSnapshot
 import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.app.network.BinanceHttpException
 import java.io.IOException
@@ -32,7 +33,10 @@ class MarketDataSyncWorker(
         return try {
             val database = app.database().get(30, TimeUnit.SECONDS)
             val watchlist = MarketWatchlistRepository(app, providedDatabase = database).refresh()
-            if (watchlist.instruments.any { it.analysis?.status == AnalysisDataStatus.READY }) {
+            val readySymbols = watchlist.instruments.count {
+                it.analysis?.status == AnalysisDataStatus.READY
+            }
+            if (readySymbols >= MarketWatchlistSnapshot.MINIMUM_BREADTH_COVERAGE) {
                 Result.success()
             } else {
                 Result.retry()

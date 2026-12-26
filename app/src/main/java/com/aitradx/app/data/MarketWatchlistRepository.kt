@@ -5,6 +5,7 @@ import com.aitradx.app.data.local.AiTradXDatabase
 import com.aitradx.app.network.BinanceRestClient
 import com.aitradx.market.CandleInterval
 import com.aitradx.market.MarketSymbol
+import com.aitradx.market.MarketBreadthCalculator
 import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.strategy.MarketIntelligenceSnapshot
 import kotlinx.coroutines.CancellationException
@@ -23,21 +24,23 @@ data class MarketInstrumentSnapshot(
 )
 
 data class MarketWatchlistSnapshot(val instruments: List<MarketInstrumentSnapshot>) {
-    val validMoveCount: Int
-        get() = instruments.count { it.oneMinuteChangePercent != null }
-    val advancingCount: Int
-        get() = instruments.count { (it.oneMinuteChangePercent ?: 0.0) > 0.0 }
-    val decliningCount: Int
-        get() = instruments.count { (it.oneMinuteChangePercent ?: 0.0) < 0.0 }
-    val unchangedCount: Int
-        get() = validMoveCount - advancingCount - decliningCount
-    val breadthPercent: Double?
-        get() = validMoveCount.takeIf { it > 0 }?.let {
-            advancingCount.toDouble() / it.toDouble() * 100.0
-        }
-    val breadthLabel: String
-        get() = if (validMoveCount == 0) "Awaiting verified multi-market data"
-        else "$advancingCount advancing · $decliningCount declining · 1m"
+    private val breadth: com.aitradx.market.MarketBreadthSnapshot
+        get() = MarketBreadthCalculator.calculate(
+            instruments.map { it.oneMinuteChangePercent },
+            minimumCoverage = MINIMUM_BREADTH_COVERAGE
+        )
+
+    val validMoveCount: Int get() = breadth.validMoveCount
+    val advancingCount: Int get() = breadth.advancingCount
+    val decliningCount: Int get() = breadth.decliningCount
+    val unchangedCount: Int get() = breadth.unchangedCount
+    val breadthPercent: Double? get() = breadth.breadthPercent
+    val breadthLabel: String get() = breadth.label
+
+    companion object {
+        /** Require at least 60% of the five-symbol watchlist before publishing breadth. */
+        const val MINIMUM_BREADTH_COVERAGE = 3
+    }
 }
 
 /** Multi-symbol closed-candle watchlist; each instrument is independently validated and persisted. */
