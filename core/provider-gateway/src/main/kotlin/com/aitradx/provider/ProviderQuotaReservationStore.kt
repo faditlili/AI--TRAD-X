@@ -69,7 +69,7 @@ class InMemoryProviderQuotaReservationStore(
     ): ProviderQuotaSettlement = mutex.withLock {
         require(budget == ledger.budget)
         val stored = reservations[reservationId] ?: return@withLock ProviderQuotaSettlement.UNKNOWN_RESERVATION
-        return when (ledger.settle(stored, actualTokens, actualSpendMicros)) {
+        when (ledger.settle(stored, actualTokens, actualSpendMicros)) {
             QuotaLedger.Settlement.SETTLED -> ProviderQuotaSettlement.SETTLED
             QuotaLedger.Settlement.SETTLED_OVER_BUDGET -> ProviderQuotaSettlement.SETTLED_OVER_BUDGET
             QuotaLedger.Settlement.UNKNOWN_RESERVATION -> ProviderQuotaSettlement.UNKNOWN_RESERVATION

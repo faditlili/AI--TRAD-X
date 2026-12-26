@@ -91,7 +91,7 @@ interface ProviderQuotaReservationDao {
         if (changed != 1) return "UNKNOWN_RESERVATION"
 
         // SUM overflow throws and rolls the transaction back, leaving the reservation pending.
-        val requests = countBillableAttempts(current.providerId, current.dayKey)
+        val requests = countBillableAttempts(current.providerId, current.modelId, current.dayKey)
         val tokens = accountedTokens(current.providerId, current.modelId, current.dayKey)
         val spend = accountedSpendMicros(current.providerId, current.modelId, current.dayKey)
         val overBudget = requests > budget.maxRequestsPerDay.toLong() ||
