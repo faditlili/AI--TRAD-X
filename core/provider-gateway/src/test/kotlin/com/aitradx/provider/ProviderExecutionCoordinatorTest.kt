@@ -70,6 +70,96 @@ class ProviderExecutionCoordinatorTest {
     }
 
     @Test
+    fun exhaustedQuotaFallsBackBeforeDispatchWhenRepeatSafe(): Unit = runBlocking {
+        var firstCalls = 0
+        var secondCalls = 0
+        val firstConfig = config.copy(timeoutMillis = 100)
+        val secondConfig = config.copy(id = "p2")
+        val secondHealth = health.copy(providerId = "p2", latencyMillis = 20)
+        val firstAdapter = adapter("p1") { firstCalls++; response() }
+        val secondAdapter = adapter("p2") { secondCalls++; response() }
+        val exhausted = ProviderQuotaPolicy(QuotaLedger(QuotaBudget(0, 0, 0), "day"), TokenPricing(1, 1), 20)
+        val available = ProviderQuotaPolicy(QuotaLedger(QuotaBudget(10, 1_000, 1_000), "day"), TokenPricing(1, 1), 20)
+        val fallbackCoordinator = ProviderExecutionCoordinator(
+            ProviderRouter(ProviderSelectionPolicy(allowRemote = true)),
+            RetryPolicy(maxAttempts = 2, initialDelayMillis = 1, maxDelayMillis = 1),
+            ProviderFallbackPolicy(allowFallback = true, maximumFallbacks = 1)
+        )
+        val result = fallbackCoordinator.execute(
+            request, listOf(firstConfig, secondConfig), listOf(firstAdapter, secondAdapter),
+            listOf(health, secondHealth), emptyMap(), repeatSafe = true, nowMillis = { 100 },
+            quotaPolicies = mapOf("p1" to exhausted, "p2" to available)
+        )
+        assertIs<ProviderExecutionResult.Success>(result)
+        assertEquals("p2", (result as ProviderExecutionResult.Success).providerId)
+        assertEquals(0, firstCalls)
+        assertEquals(1, secondCalls)
+    }
+
+    @Test
+    fun quotaExhaustionDoesNotFallbackWhenDisabledOrNotRepeatSafe(): Unit = runBlocking {
+        val firstConfig = config.copy(timeoutMillis = 100)
+        val secondConfig = config.copy(id = "p2")
+        val secondHealth = health.copy(providerId = "p2", latencyMillis = 20)
+        var firstCalls = 0
+        var secondCalls = 0
+        val exhausted = ProviderQuotaPolicy(QuotaLedger(QuotaBudget(0, 0, 0), "day"), TokenPricing(1, 1), 20)
+        val available = ProviderQuotaPolicy(QuotaLedger(QuotaBudget(10, 1_000, 1_000), "day"), TokenPricing(1, 1), 20)
+        val fallbackCoordinator = ProviderExecutionCoordinator(
+            ProviderRouter(ProviderSelectionPolicy(allowRemote = true)),
+            RetryPolicy(maxAttempts = 2, initialDelayMillis = 1, maxDelayMillis = 1),
+            ProviderFallbackPolicy(allowFallback = true, maximumFallbacks = 1)
+        )
+        val disabled = fallbackCoordinator.execute(
+            request, listOf(firstConfig, secondConfig),
+            listOf(adapter("p1") { firstCalls++; response() }, adapter("p2") { secondCalls++; response() }),
+            listOf(health, secondHealth), emptyMap(), repeatSafe = true, nowMillis = { 100 },
+            quotaPolicies = mapOf("p1" to exhausted, "p2" to available)
+        )
+        assertIs<ProviderExecutionResult.Failure>(disabled)
+        assertIs<ProviderQuotaExceededException>((disabled as ProviderExecutionResult.Failure).cause)
+        assertEquals(0, firstCalls)
+        assertEquals(0, secondCalls)
+        val unsafe = fallbackCoordinator.execute(
+            request, listOf(firstConfig, secondConfig),
+            listOf(adapter("p1") { firstCalls++; response() }, adapter("p2") { secondCalls++; response() }),
+            listOf(health, secondHealth), emptyMap(), repeatSafe = false, nowMillis = { 100 },
+            quotaPolicies = mapOf("p1" to exhausted, "p2" to available)
+        )
+        assertIs<ProviderExecutionResult.Failure>(unsafe)
+        assertIs<ProviderQuotaExceededException>((unsafe as ProviderExecutionResult.Failure).cause)
+        assertEquals(0, firstCalls)
+        assertEquals(0, secondCalls)
+    }
+
+    @Test
+    fun allProvidersExhaustedReturnsQuotaFailureWithoutDispatch(): Unit = runBlocking {
+        val secondConfig = config.copy(id = "p2")
+        val secondHealth = health.copy(providerId = "p2", latencyMillis = 20)
+        var calls = 0
+        val exhaustedPolicies = mapOf(
+            "p1" to ProviderQuotaPolicy(QuotaLedger(QuotaBudget(0, 0, 0), "day"), TokenPricing(1, 1), 20),
+            "p2" to ProviderQuotaPolicy(QuotaLedger(QuotaBudget(0, 0, 0), "day"), TokenPricing(1, 1), 20)
+        )
+        val fallbackCoordinator = ProviderExecutionCoordinator(
+            ProviderRouter(ProviderSelectionPolicy(allowRemote = true)),
+            RetryPolicy(maxAttempts = 2, initialDelayMillis = 1, maxDelayMillis = 1),
+            ProviderFallbackPolicy(allowFallback = true, maximumFallbacks = 1)
+        )
+        val result = fallbackCoordinator.execute(
+            request, listOf(config, secondConfig),
+            listOf(adapter("p1") { calls++; response() }, adapter("p2") { calls++; response() }),
+            listOf(health, secondHealth), emptyMap(), repeatSafe = true, nowMillis = { 100 },
+            quotaPolicies = exhaustedPolicies
+        )
+        assertIs<ProviderExecutionResult.Failure>(result)
+        assertIs<ProviderQuotaExceededException>((result as ProviderExecutionResult.Failure).cause)
+        assertEquals(listOf("p1", "p2"), result.attemptedProviderIds)
+        assertEquals(1, result.fallbacksUsed)
+        assertEquals(0, calls)
+    }
+
+    @Test
     fun retainsReservationWhenProviderUsageIsUnknown(): Unit = runBlocking {
         val ledger = QuotaLedger(QuotaBudget(2, 100, 10_000), "day")
         val result = coordinator().execute(

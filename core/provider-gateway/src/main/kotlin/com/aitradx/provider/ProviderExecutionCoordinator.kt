@@ -67,10 +67,12 @@ class ProviderExecutionCoordinator(
 
             for (attempt in 1..attempts) {
                 val reservation = quotaPolicy.reserve(request, selected.id, selected.model, attempt)
-                    ?: return ProviderExecutionResult.Failure(
-                        ProviderQuotaExceededException(selected.id),
-                        attempted.toList(), fallbacksUsed
-                    )
+                if (reservation == null) {
+                    // Quota rejection happens before dispatch: do not penalize the
+                    // provider breaker, and allow the outer loop to select a safe fallback.
+                    lastFailure = ProviderQuotaExceededException(selected.id)
+                    break
+                }
 
                 val response = try {
                     withTimeout(selected.timeoutMillis) { adapter.complete(request) }
