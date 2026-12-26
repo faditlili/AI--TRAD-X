@@ -72,14 +72,17 @@ fun DashboardScreen() {
 
     val primaryMarket = marketSnapshot?.instruments?.firstOrNull { it.symbol == "BTCUSDT" }?.analysis
     val ready = primaryMarket?.status == AnalysisDataStatus.READY
-    val regime = primaryMarket?.regime?.regime?.takeIf { ready }?.name?.replace('_', ' ')
-    val atrPercent = primaryMarket?.indicators?.firstOrNull { it.name == "ATR_PERCENT" }?.value
+    // Never surface stale/rejected indicator values as current market intelligence.
+    val validatedMarket = primaryMarket?.takeIf { ready }
+    val regime = validatedMarket?.regime?.regime?.name?.replace('_', ' ')
+    val atrPercent = validatedMarket?.indicators
+        ?.firstOrNull { it.name == "ATR_PERCENT" }?.value?.takeIf { it.isFinite() && it >= 0.0 }
     val volatility = atrPercent?.let { "%.2f%% ATR".format(java.util.Locale.US, it) }
     val coverage = marketSnapshot?.let { snapshot ->
         val verified = snapshot.instruments.count { it.analysis?.status == AnalysisDataStatus.READY }
         "$verified/${snapshot.instruments.size} markets"
     }
-    val signal = primaryMarket?.confluence
+    val signal = validatedMarket?.confluence
     val signalText = when {
         !ready -> "Waiting for verified market history."
         signal?.direction == com.aitradx.strategy.Direction.NEUTRAL ->
@@ -132,13 +135,13 @@ fun DashboardScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MetricCard(
                 "RSI · 14",
-                indicatorValue(primaryMarket, "RSI_14"),
+                indicatorValue(validatedMarket, "RSI_14"),
                 "Wilder momentum",
                 Modifier.weight(1f)
             )
             MetricCard(
                 "ADX · 14",
-                indicatorValue(primaryMarket, "ADX_14"),
+                indicatorValue(validatedMarket, "ADX_14"),
                 "Trend strength",
                 Modifier.weight(1f)
             )
@@ -146,13 +149,13 @@ fun DashboardScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MetricCard(
                 "MACD histogram",
-                primaryMarket?.macdHistogram?.let { "%.4f".format(java.util.Locale.US, it) } ?: "—",
+                validatedMarket?.macdHistogram?.takeIf { it.isFinite() }?.let { "%.4f".format(java.util.Locale.US, it) } ?: "—",
                 "12 / 26 / 9",
                 Modifier.weight(1f)
             )
             MetricCard(
                 "VWAP",
-                indicatorValue(primaryMarket, "VWAP"),
+                indicatorValue(validatedMarket, "VWAP"),
                 "Volume weighted",
                 Modifier.weight(1f)
             )
