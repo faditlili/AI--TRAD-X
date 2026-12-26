@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.aitradx.app.data.MarketWatchlistSnapshot
 import com.aitradx.strategy.AnalysisDataStatus
 import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.util.Locale
 
 /**
@@ -60,7 +61,7 @@ fun MarketWatchlistCard(
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
                     val analysis = instrument.analysis
                     val ready = analysis?.status == AnalysisDataStatus.READY
-                    val change = instrument.oneMinuteChangePercent
+                    val change = instrument.oneMinuteChangePercent?.takeIf { ready }
                     val changeColor = when {
                         change == null -> MaterialTheme.colorScheme.onSurfaceVariant
                         change > 0.0 -> MaterialTheme.colorScheme.primary
@@ -89,7 +90,7 @@ fun MarketWatchlistCard(
                         }
                         Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
                             Text(
-                                instrument.lastPrice?.let { priceFormat.format(it) } ?: "—",
+                                instrument.lastPrice?.takeIf { ready }?.let { priceFormat.format(it) } ?: "—",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Medium
                             )
@@ -126,4 +127,4 @@ fun MarketWatchlistCard(
     }
 }
 
-private val priceFormat = DecimalFormat("#,##0.########")
+private val priceFormat = DecimalFormat("#,##0.########", DecimalFormatSymbols.getInstance(Locale.US))
