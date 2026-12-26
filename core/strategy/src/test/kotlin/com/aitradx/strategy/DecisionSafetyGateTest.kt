@@ -159,6 +159,24 @@ class DecisionSafetyGateTest {
         assertNull(result.risk)
     }
 
+    @Test fun forgedAgreementScoreThatDoesNotMatchVotesIsRejected() {
+        val result = gate().evaluate(
+            signal().copy(agreementScore = 0.99),
+            book(), riskRequest(), 10_000L
+        )
+        assertFalse(result.approved)
+        assertNull(result.risk)
+    }
+
+    @Test fun customConfluenceRequirementsAreEnforced() {
+        val result = gate().evaluate(
+            signal().copy(requiredAgreement = 3),
+            book(), riskRequest(), 10_000L
+        )
+        assertFalse(result.approved)
+        assertNull(result.risk)
+    }
+
     @Test fun scoreBelowThresholdIsRejected() {
         val result = gate().evaluate(
             signal().copy(agreementScore = 0.649),

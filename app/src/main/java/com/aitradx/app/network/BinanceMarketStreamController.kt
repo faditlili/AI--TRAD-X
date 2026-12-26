@@ -138,10 +138,12 @@ class BinanceMarketStreamController(
                 }
                 session = BinanceWebSocketSession(OkHttpClientHolder.client, symbol, interval, listener)
                 synchronized(this) {
+                    // Keep connect inside the owner lock: stopImmediately cannot close a not-yet-
+                    // connected session and then have this cancelled owner open it afterwards.
                     ownerContext.ensureActive()
                     activeSession = session
+                    session.connect()
                 }
-                session.connect()
 
                 var connected = false
                 while (currentCoroutineContext().isActive) {

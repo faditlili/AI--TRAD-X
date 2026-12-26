@@ -17,14 +17,8 @@ import com.aitradx.risk.ExactRiskRequest
  */
 class DecisionSafetyGate(
     private val riskGate: ExactRiskGate,
-    private val marketQualityPolicy: MarketQualityPolicy = MarketQualityPolicy(),
-    private val minimumAgreement: Int = 2,
-    private val minimumAgreementScore: Double = 0.65
+    private val marketQualityPolicy: MarketQualityPolicy = MarketQualityPolicy()
 ) {
-    init {
-        require(minimumAgreement >= 1)
-        require(minimumAgreementScore.isFinite() && minimumAgreementScore in 0.0..1.0)
-    }
 
     fun evaluate(
         confluence: ConfluenceResult,
@@ -68,14 +62,37 @@ class DecisionSafetyGate(
                 it.confidence.isFinite() &&
                 it.confidence in 0.0..1.0
         }
-        val hasUniqueStrategyIds = votes.map { it.strategyId }.distinct().size == votes.size
+        val strategyIds = votes.map { it.strategyId }
+        val hasUniqueStrategyIds = strategyIds.distinct().size == votes.size
         val directionalAgreement = votes.count {
             it.direction == confluence.direction && it.direction != Direction.NEUTRAL
         }
+        val requiredAgreement = confluence.requiredAgreement
+        val requiredScore = confluence.requiredDirectionalScore
+        val validRequirements = requiredAgreement >= 1 &&
+            requiredScore.isFinite() && requiredScore in 0.0..1.0
+        val weights = if (confluence.voteWeights.isEmpty()) {
+            strategyIds.associateWith { 1.0 }
+        } else {
+            confluence.voteWeights
+        }
+        val validWeights = weights.keys == strategyIds.toSet() &&
+            weights.values.all { it.isFinite() && it > 0.0 }
+        val totalWeight = weights.values.sum()
+        val expectedDirectionalScore = if (validWeights && totalWeight.isFinite() && totalWeight > 0.0) {
+            votes.sumOf { vote ->
+                if (vote.direction == confluence.direction) {
+                    (weights[vote.strategyId] ?: 0.0) * vote.confidence
+                } else 0.0
+            } / totalWeight
+        } else Double.NaN
         val validScore = confluence.agreementScore.isFinite() &&
-            confluence.agreementScore in minimumAgreementScore..1.0
-        if (!structurallyValidVotes || !hasUniqueStrategyIds ||
-            directionalAgreement < minimumAgreement || !validScore) {
+            confluence.agreementScore in 0.0..1.0 &&
+            confluence.agreementScore >= requiredScore &&
+            expectedDirectionalScore.isFinite() &&
+            kotlin.math.abs(confluence.agreementScore - expectedDirectionalScore) <= SCORE_EPSILON
+        if (!structurallyValidVotes || !hasUniqueStrategyIds || !validRequirements ||
+            !validWeights || directionalAgreement < requiredAgreement || !validScore) {
             return DecisionSafetyResult(
                 approved = false,
                 direction = null,
@@ -94,6 +111,10 @@ class DecisionSafetyGate(
             risk = risk,
             reasons = reasons.distinct()
         )
+    }
+
+    private companion object {
+        const val SCORE_EPSILON = 1e-9
     }
 }
 
