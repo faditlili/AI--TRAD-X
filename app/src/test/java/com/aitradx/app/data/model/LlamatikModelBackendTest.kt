@@ -98,6 +98,40 @@ class LlamatikModelBackendTest {
         } finally { file.delete() }
     }
 
+    @Test fun retainsPartialNativeOwnershipWhenInitializationCleanupFails() {
+        val file = File.createTempFile("model", ".gguf").apply { writeText("fixture") }
+        try {
+            val fake = FakeInference().apply {
+                loadResult = false
+                shutdownFailuresRemaining = 1
+            }
+            val backend = LlamatikModelBackend(fake)
+            val failure = try {
+                backend.load(artifact(file), 1024L)
+                fail("native initialization failure must propagate")
+                error("unreachable")
+            } catch (caught: IllegalStateException) { caught }
+            assertEquals(1, failure.suppressed.size)
+            assertEquals(1, fake.shutdownCount)
+            try {
+                backend.load(artifact(file), 1024L)
+                fail("unresolved native ownership must block another load")
+            } catch (_: IllegalStateException) { }
+            try {
+                backend.generate("test", 8)
+                fail("generation must remain disabled after failed initialization")
+            } catch (_: IllegalStateException) { }
+            backend.unload()
+            assertEquals(2, fake.shutdownCount)
+            backend.unload()
+            assertEquals(2, fake.shutdownCount)
+            fake.loadResult = true
+            backend.load(artifact(file), 1024L)
+            backend.unload()
+            assertEquals(3, fake.shutdownCount)
+        } finally { file.delete() }
+    }
+
     @Test fun rejectsUnsafeGenerationLimitsAndBlankPrompts() {
         val file = File.createTempFile("model", ".gguf").apply { writeText("fixture") }
         try {

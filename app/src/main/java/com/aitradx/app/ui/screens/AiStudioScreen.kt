@@ -174,7 +174,7 @@ fun AiStudioScreen() {
                 ModelLibraryCard(
                     model = model,
                     active = runtimeState.activeModelId == model.sha256 &&
-                        runtimeState.phase in setOf(ModelRuntimePhase.READY, ModelRuntimePhase.GENERATING, ModelRuntimePhase.FAILED),
+                        runtimeState.phase in setOf(ModelRuntimePhase.READY, ModelRuntimePhase.GENERATING),
                     enabled = !importing && model.integrityVerified &&
                         runtimeState.phase !in setOf(ModelRuntimePhase.LOADING, ModelRuntimePhase.UNLOADING, ModelRuntimePhase.GENERATING) &&
                         !(runtimeState.phase == ModelRuntimePhase.FAILED && runtimeState.activeModelId != null),

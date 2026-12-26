@@ -35,6 +35,9 @@ internal class LlamatikModelBackend(
 ) : ModelBackend {
     override val format: ModelFormat = ModelFormat.GGUF
     @Volatile private var loaded = false
+    // True from the moment native initialization is attempted until shutdown succeeds.
+    // A failed cleanup must remain owned and retryable even when load() never reached READY.
+    @Volatile private var nativeContextMayBeAllocated = false
 
     init {
         require(contextLength in 512..8192)
@@ -48,16 +51,22 @@ internal class LlamatikModelBackend(
         require(memoryBudgetBytes > 0L) { "model memory budget must be positive" }
         val model = File(artifact.localPath)
         require(model.isFile && model.canRead()) { "verified staged model is not readable" }
-        check(!loaded) { "native model is already loaded" }
+        check(!nativeContextMayBeAllocated) { "native model resources are still owned; retry shutdown first" }
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         inference.configure(512, contextLength, threads, batchSize, gpuLayers)
+        nativeContextMayBeAllocated = true
         try {
             check(inference.load(model.absolutePath)) { "Llamatik native model initialization failed" }
             loaded = true
         } catch (failure: Throwable) {
             // Native initialization can allocate resources before returning false or throwing.
-            // Always release a partially initialized llama.cpp context before propagating failure.
-            runCatching { inference.shutdown() }
+            // Retain ownership if cleanup itself fails so ModelRuntime can retry it explicitly.
+            try {
+                inference.shutdown()
+                nativeContextMayBeAllocated = false
+            } catch (cleanupFailure: Throwable) {
+                failure.addSuppressed(cleanupFailure)
+            }
             throw failure
         }
     }
@@ -74,11 +83,12 @@ internal class LlamatikModelBackend(
 
     @Synchronized
     override fun unload() {
-        if (!loaded) return
+        if (!nativeContextMayBeAllocated) return
         // Keep ownership while native cleanup is failing. ModelRuntime retains the same model
         // identity in FAILED state and must be able to retry this exact backend shutdown.
-        // Clear the flag only after the native bridge confirms cleanup returned normally.
+        // Clear both flags only after the native bridge confirms cleanup returned normally.
         inference.shutdown()
+        nativeContextMayBeAllocated = false
         loaded = false
     }
 }

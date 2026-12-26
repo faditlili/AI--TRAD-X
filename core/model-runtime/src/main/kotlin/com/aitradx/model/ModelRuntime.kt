@@ -115,7 +115,17 @@ class ModelRuntime(
                 activeBudgetBytes = decision.budgetBytes
                 publish(ModelRuntimePhase.READY)
             } catch (failure: Throwable) {
-                runCatching { backend.unload() }.onFailure(failure::addSuppressed)
+                val replacementCleanup = runCatching { backend.unload() }.exceptionOrNull()
+                if (replacementCleanup != null) {
+                    // A failed cleanup still represents native ownership. Preserve an explicit
+                    // identity so the UI/runtime can retry unload instead of orphaning JNI state.
+                    failure.addSuppressed(replacementCleanup)
+                    active = staged
+                    activeBudgetBytes = decision.budgetBytes
+                    publish(ModelRuntimePhase.FAILED, failure)
+                    throw failure
+                }
+
                 var restored = false
                 if (previous != null && previousBudget != null && previousBackend != null) {
                     runCatching { previousBackend.load(previous, previousBudget) }
@@ -126,9 +136,17 @@ class ModelRuntime(
                         }
                         .onFailure { restoreFailure ->
                             failure.addSuppressed(restoreFailure)
-                            runCatching { previousBackend.unload() }.onFailure(failure::addSuppressed)
-                            active = null
-                            activeBudgetBytes = null
+                            val restoreCleanup = runCatching { previousBackend.unload() }.exceptionOrNull()
+                            if (restoreCleanup != null) {
+                                // The previous backend may also have partially initialized.
+                                // Keep its identity until native cleanup can be retried.
+                                failure.addSuppressed(restoreCleanup)
+                                active = previous
+                                activeBudgetBytes = previousBudget
+                            } else {
+                                active = null
+                                activeBudgetBytes = null
+                            }
                         }
                 }
                 publish(if (restored) ModelRuntimePhase.READY else ModelRuntimePhase.FAILED, failure)
