@@ -1,7 +1,6 @@
 package com.aitradx.market
 
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertNotNull
 
@@ -24,18 +23,24 @@ class CandleSeriesValidatorTest {
         assertNull(CandleSeriesValidator.validateClosedSeries(listOf(candle(0), candle(180_000))))
     }
 
+    @Test fun rejectsEmptySeries() {
+        assertNotNull(CandleSeriesValidator.validateClosedSeries(emptyList()))
+    }
+
     @Test fun rejectsMixedSymbols() {
-        val result = CandleSeriesValidator.validateClosedSeries(
-            listOf(candle(0), candle(60_000, symbol = "ETHUSDT"))
+        assertNotNull(
+            CandleSeriesValidator.validateClosedSeries(
+                listOf(candle(0), candle(60_000, symbol = "ETHUSDT"))
+            )
         )
-        assertNotNull(result)
     }
 
     @Test fun rejectsMixedTimeframes() {
-        val result = CandleSeriesValidator.validateClosedSeries(
-            listOf(candle(0), candle(60_000, interval = "5m"))
+        assertNotNull(
+            CandleSeriesValidator.validateClosedSeries(
+                listOf(candle(0), candle(60_000, interval = "5m"))
+            )
         )
-        assertNotNull(result)
     }
 
     @Test fun rejectsOpenCandles() {
