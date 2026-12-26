@@ -82,8 +82,15 @@ fun AiStudioScreen() {
             Modifier.fillMaxWidth()
         )
         AIAdvisoryCard(
-            "Local model inference is not connected yet.",
-            "Import validates bounded GGUF metadata, tensor descriptors, supported tensor types, offsets, payload bounds and SHA-256. It does not load or execute a model. No imported model is marked READY and no AI output can authorize an order.",
+            when (runtimeState.phase) {
+                ModelRuntimePhase.READY -> "A verified GGUF model is loaded in the native inference runtime."
+                ModelRuntimePhase.GENERATING -> "The native model is actively generating output."
+                ModelRuntimePhase.LOADING -> "The native model is being loaded after integrity and device-budget checks."
+                ModelRuntimePhase.UNLOADING -> "Native model resources are being released."
+                ModelRuntimePhase.FAILED -> "Native model runtime failed; inference is unavailable."
+                ModelRuntimePhase.IDLE -> "Import a GGUF file, then load it after memory, thermal and power checks pass."
+            },
+            "Import validates GGUF structure and SHA-256. Loading additionally requires trusted architecture dimensions and a conservative device-memory estimate. Model output is advisory only and can never authorize an order.",
             Modifier.fillMaxWidth()
         )
         Button(
