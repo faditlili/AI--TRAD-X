@@ -37,4 +37,29 @@ class TradeSignalDecisionTest {
     @Test fun neutralSignalMeansHold() {
         assertEquals(TradeAction.HOLD, TradeSignalDecisionEngine().decide(evaluation(Direction.NEUTRAL), 10_000, 10_001).action)
     }
+    private fun risingCandles(count: Int = 100): List<Candle> =
+        (0 until count).map { index ->
+            val close = 100.0 + index * 0.8 + kotlin.math.sin(index / 3.0)
+            Candle(
+                "BTCUSDT", "1m", index * 60_000L, index * 60_000L + 59_999L,
+                close - 0.2, close + 1.0, close - 1.0, close,
+                100.0 + index, true, "test"
+            )
+        }
+
+    @Test fun staleMarketIntelligenceCannotReachPaperDecision() {
+        val candles = risingCandles()
+        val now = candles.last().closeTime + 600_000L
+        val snapshot = MarketIntelligenceEngine(stalePolicy = StaleDataPolicy(120_000L))
+            .analyze(candles, now - 600_000L, now)
+        assertEquals(AnalysisDataStatus.STALE, snapshot.status)
+        assertEquals(TradeAction.HOLD, TradeSignalDecisionEngine().decide(snapshot, now).action)
+    }
+
+    @Test fun incompleteMarketIntelligenceCannotReachPaperDecision() {
+        val now = 100_000L
+        val snapshot = MarketIntelligenceEngine().analyze(emptyList(), now, now)
+        assertEquals(AnalysisDataStatus.EMPTY, snapshot.status)
+        assertEquals(TradeAction.HOLD, TradeSignalDecisionEngine().decide(snapshot, now).action)
+    }
 }
