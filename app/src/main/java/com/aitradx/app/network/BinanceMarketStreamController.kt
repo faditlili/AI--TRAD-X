@@ -99,7 +99,13 @@ class BinanceMarketStreamController(
         runCatching { session?.close() }
         withContext(NonCancellable) {
             job?.cancelAndJoin()
-            mutableHealth.value = MarketStreamHealth(phase = MarketStreamPhase.OFFLINE)
+            // A newer start may have installed a new owner while the old one was joining.
+            // Never let this stale stop overwrite that owner's CONNECTING/CONNECTED state.
+            synchronized(this@BinanceMarketStreamController) {
+                if (ownerJob == null) {
+                    mutableHealth.value = MarketStreamHealth(phase = MarketStreamPhase.OFFLINE)
+                }
+            }
         }
     }
 
