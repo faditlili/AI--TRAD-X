@@ -49,6 +49,19 @@ class QuotaLedger(private val budget: QuotaBudget, private val dayKey: String) {
     }
 
     /**
+     * Releases a reservation only when the caller can prove the request was never submitted.
+     * Do not call this for timeouts, connection resets, or ambiguous transport failures.
+     */
+    @Synchronized
+    fun releaseBeforeSubmission(reservation: Reservation): Boolean {
+        if (reservation.dayKey != dayKey || pending[reservation.requestId] != reservation) return false
+        pending.remove(reservation.requestId)
+        reservedTokens = Math.subtractExact(reservedTokens, reservation.reservedTokens)
+        reservedSpendMicros = Math.subtractExact(reservedSpendMicros, reservation.reservedSpendMicros)
+        return true
+    }
+
+    /**
      * Settles exactly once. Actual usage is committed even if it exceeds the reservation;
      * the returned status then blocks future reservations instead of hiding provider spend.
      */
@@ -72,9 +85,9 @@ class QuotaLedger(private val budget: QuotaBudget, private val dayKey: String) {
         committedRequests = nextRequests
 
         return if (
-            committedRequests.toLong() + pending.size > budget.maxRequestsPerDay.toLong() ||
-            committedTokens + reservedTokens > budget.maxTokensPerDay ||
-            committedSpendMicros + reservedSpendMicros > budget.maxSpendMicrosPerDay
+            committedRequests.toLong() + pending.size.toLong() > budget.maxRequestsPerDay.toLong() ||
+            exceedsLimit(committedTokens, reservedTokens, budget.maxTokensPerDay) ||
+            exceedsLimit(committedSpendMicros, reservedSpendMicros, budget.maxSpendMicrosPerDay)
         ) Settlement.SETTLED_OVER_BUDGET else Settlement.SETTLED
     }
 
@@ -95,4 +108,7 @@ class QuotaLedger(private val budget: QuotaBudget, private val dayKey: String) {
 
     private fun safeAdd(committed: Long, reserved: Long, requested: Long): Long? =
         runCatching { Math.addExact(Math.addExact(committed, reserved), requested) }.getOrNull()
+
+    private fun exceedsLimit(committed: Long, reserved: Long, limit: Long): Boolean =
+        committed > limit || reserved > limit - committed
 }

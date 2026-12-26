@@ -13,3 +13,8 @@ Optional remote AI provider adapters. Require HTTPS, explicit enablement, per-pr
 - The coordinator does not claim to enforce daily quota or account tokens/cost. `QuotaBudget` is currently a read-only budget predicate; atomic reservation and settlement must be implemented before it can safely gate concurrent requests.
 - Request IDs are passed to adapters but prompts, credentials, and response bodies must not be logged by the gateway.
 - Responses remain advisory. The Risk Engine retains authority over any trading decision.
+
+
+## Quota reservations
+
+`QuotaLedger` provides synchronized, process-local reservations for request count, total tokens, and estimated spend. Reserve the maximum before dispatch, then settle once with actual usage. Actual overages are recorded and block later reservations; duplicate reservations and double settlement are rejected. Release is allowed only when the caller can prove the request was never submitted. Never release an ambiguous timeout or transport failure: retain the reservation for reconciliation. This ledger is not durable across process death and must be backed by persistent transactional storage before being used as an account-wide or production daily quota.

@@ -48,6 +48,24 @@ class QuotaLedgerTest {
     }
 
     @Test
+    fun releasesOnlyKnownUnsubmittedReservation() {
+        val ledger = QuotaLedger(QuotaBudget(1, 10, 100), "day")
+        val ticket = assertNotNull(ledger.reserve("r1", 10, 100))
+        assertTrue(ledger.releaseBeforeSubmission(ticket))
+        assertEquals(0, ledger.snapshot().pendingRequests)
+        assertNotNull(ledger.reserve("r2", 10, 100))
+        assertTrue(!ledger.releaseBeforeSubmission(ticket))
+    }
+
+    @Test
+    fun handlesActualUsageOverflowWithoutWrappingQuotaComparison() {
+        val ledger = QuotaLedger(QuotaBudget(3, Long.MAX_VALUE, Long.MAX_VALUE), "day")
+        val ticket = assertNotNull(ledger.reserve("r1", 1, 1))
+        assertEquals(QuotaLedger.Settlement.SETTLED_OVER_BUDGET,
+            ledger.settle(ticket, Long.MAX_VALUE, Long.MAX_VALUE))
+    }
+
+    @Test
     fun concurrentReservationsNeverExceedRequestLimit() {
         val ledger = QuotaLedger(QuotaBudget(1, 100, 100), "day")
         val pool = Executors.newFixedThreadPool(8)
