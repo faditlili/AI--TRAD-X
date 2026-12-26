@@ -88,7 +88,13 @@ class TradeSignalDecisionTest {
             ),
             confluence = com.aitradx.strategy.ConfluenceResult(
                 "BTCUSDT", direction, 0.9, MarketRegime.TREND_UP,
-                listOf(evaluation(direction)), emptyList()
+                listOf(
+                    evaluation(direction).copy(strategyId = "test-primary"),
+                    evaluation(direction).copy(strategyId = "test-confirmation")
+                ),
+                emptyList(),
+                requiredAgreement = 2,
+                requiredDirectionalScore = 0.65
             ),
             reasons = emptyList()
         )
