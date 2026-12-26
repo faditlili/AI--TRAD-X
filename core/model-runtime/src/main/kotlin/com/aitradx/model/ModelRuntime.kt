@@ -96,7 +96,7 @@ class ModelRuntime(
         try {
             // Verify and stage an immutable private copy before disturbing the active model.
             val staged = artifactStager.stage(artifact)
-            if (active == staged && mutableState.value.phase == ModelRuntimePhase.READY) {
+            if (active == staged && phaseBeforeLoad == ModelRuntimePhase.READY) {
                 publish(ModelRuntimePhase.READY)
                 return
             }

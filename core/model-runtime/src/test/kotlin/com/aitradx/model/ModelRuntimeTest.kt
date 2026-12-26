@@ -82,6 +82,19 @@ class ModelRuntimeTest {
         }
     }
 
+    @Test fun loadingTheSameReadyArtifactIsIdempotent() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend()
+            val runtime = runtime(backend, cache)
+            runtime.load(artifact, estimate(), 1_000, false)
+            runtime.load(artifact, estimate(), 1_000, false)
+            assertEquals(1, backend.loadCalls)
+            assertEquals(0, backend.unloadCalls)
+            assertEquals(ModelRuntimePhase.READY, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+        }
+    }
+
     @Test fun unloadsActiveModelAfterGenerationFailure() {
         withArtifact { artifact, cache ->
             val backend = FakeBackend().apply { failGenerate = true }
