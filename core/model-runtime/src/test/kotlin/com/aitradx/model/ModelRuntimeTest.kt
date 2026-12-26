@@ -236,6 +236,10 @@ class ModelRuntimeTest {
             assertFailsWith<IllegalStateException> { runtime.generate("must not run", 4) }
 
             backend.failUnload = false
+            backend.failLoad = false
+            runtime.load(artifact, estimate(), 1_000, false)
+            assertEquals(ModelRuntimePhase.READY, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
             runtime.unload()
             assertFalse(backend.loaded)
             assertEquals(ModelRuntimePhase.IDLE, runtime.state.value.phase)
