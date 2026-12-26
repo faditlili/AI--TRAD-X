@@ -3,6 +3,7 @@ import android.app.Application
 import com.aitradx.app.data.local.AiTradXDatabase
 import com.aitradx.app.data.local.EncryptedDatabaseFactory
 import com.aitradx.app.data.local.EncryptedDatabaseHandle
+import com.aitradx.app.data.sync.MarketDataSyncScheduler
 import com.aitradx.app.security.DatabaseKeyVault
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
