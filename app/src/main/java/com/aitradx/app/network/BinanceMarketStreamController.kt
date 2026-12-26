@@ -20,6 +20,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,10 +77,13 @@ class BinanceMarketStreamController(
      */
     @Synchronized
     fun stopImmediately() {
-        activeSession?.close()
+        val session = activeSession
         activeSession = null
-        ownerJob?.cancel()
+        val job = ownerJob
         ownerJob = null
+        // Cancellation must still happen if the platform socket close reports an error.
+        runCatching { session?.close() }
+        job?.cancel()
         mutableHealth.value = MarketStreamHealth(phase = MarketStreamPhase.OFFLINE)
     }
 
@@ -107,8 +111,13 @@ class BinanceMarketStreamController(
                     reconnectAttempt = attempt
                 )
                 val database = databaseProvider()
+                currentCoroutineContext().ensureActive()
                 val persistence = RoomMarketDataSyncPersistence(database)
                 synchronizeHistory(persistence)
+                // stopImmediately may run while REST catch-up is suspended. A cancelled owner
+                // must never publish a new socket after the service has been destroyed.
+                val ownerContext = currentCoroutineContext()
+                ownerContext.ensureActive()
 
                 val listener = object : BinanceStreamListener {
                     override fun onConnected() { signals.trySend(StreamSignal.Connected) }
@@ -124,7 +133,10 @@ class BinanceMarketStreamController(
                     }
                 }
                 session = BinanceWebSocketSession(OkHttpClientHolder.client, symbol, interval, listener)
-                synchronized(this) { activeSession = session }
+                synchronized(this) {
+                    ownerContext.ensureActive()
+                    activeSession = session
+                }
                 session.connect()
 
                 var connected = false
