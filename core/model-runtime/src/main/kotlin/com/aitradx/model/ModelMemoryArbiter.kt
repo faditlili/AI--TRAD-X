@@ -55,19 +55,33 @@ data class ModelLoadDecision(
 class ModelMemoryArbiter(private val reserveBytes: Long = 512L * 1024 * 1024) {
     init { require(reserveBytes >= 0) }
 
+    /** Raw available memory path; the arbiter applies its reserve exactly once. */
     fun decide(
         availableBytes: Long,
         estimate: ModelMemoryEstimate?,
         allowGpu: Boolean
     ): ModelLoadDecision {
         if (availableBytes < 0) return ModelLoadDecision(false, 0, "invalid memory observation")
+        val budget = (availableBytes - reserveBytes).coerceAtLeast(0)
+        return decideWithinBudget(budget, estimate, allowGpu)
+    }
+
+    /**
+     * Applies an already-derived device budget (for example RuntimeBudget's 35%).
+     * No second reserve is subtracted here.
+     */
+    fun decideWithinBudget(
+        budgetBytes: Long,
+        estimate: ModelMemoryEstimate?,
+        allowGpu: Boolean
+    ): ModelLoadDecision {
+        if (budgetBytes < 0) return ModelLoadDecision(false, 0, "invalid memory budget")
         if (estimate == null) return ModelLoadDecision(false, 0, "model memory estimate unavailable")
         val required = estimate.requiredBytes(allowGpu)
             ?: return ModelLoadDecision(false, 0, "model memory estimate overflow")
-        val budget = (availableBytes - reserveBytes).coerceAtLeast(0)
-        if (required > budget) {
-            return ModelLoadDecision(false, budget, "estimated runtime memory exceeds available budget", required)
+        if (required > budgetBytes) {
+            return ModelLoadDecision(false, budgetBytes, "estimated runtime memory exceeds available budget", required)
         }
-        return ModelLoadDecision(true, budget, "estimated runtime memory within budget", required)
+        return ModelLoadDecision(true, budgetBytes, "estimated runtime memory within budget", required)
     }
 }

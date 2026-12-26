@@ -1,9 +1,15 @@
 package com.aitradx.model
 
+import com.aitradx.device.DeviceSnapshot
+import com.aitradx.device.ModelSchedulingPolicy
+import com.aitradx.device.PowerBudget
+import com.aitradx.device.RuntimeBudget
+
 class ModelRuntime(
     private val backends: Map<ModelFormat, ModelBackend>,
     private val artifactStager: VerifiedFileArtifactStager,
-    private val memoryArbiter: ModelMemoryArbiter = ModelMemoryArbiter()
+    private val memoryArbiter: ModelMemoryArbiter = ModelMemoryArbiter(),
+    private val schedulingPolicy: ModelSchedulingPolicy = ModelSchedulingPolicy()
 ) {
     private var active: ModelArtifact? = null
     private var activeBudgetBytes: Long? = null
@@ -14,6 +20,11 @@ class ModelRuntime(
         }
     }
 
+    /**
+     * Compatibility path for callers with a raw memory observation.
+     * New Android call sites should use the DeviceSnapshot overload so thermal,
+     * battery-saver and conservative runtime-budget gates are applied.
+     */
     @Synchronized
     fun load(
         artifact: ModelArtifact,
@@ -21,8 +32,41 @@ class ModelRuntime(
         availableMemoryBytes: Long,
         allowGpu: Boolean
     ) {
-        require(backends.containsKey(artifact.format)) { "unsupported model format" }
         val decision = memoryArbiter.decide(availableMemoryBytes, estimate, allowGpu)
+        loadAfterDecision(artifact, decision)
+    }
+
+    /** Device-aware load path. Missing telemetry fails closed. */
+    @Synchronized
+    fun load(
+        artifact: ModelArtifact,
+        estimate: ModelMemoryEstimate?,
+        snapshot: DeviceSnapshot,
+        powerSaveMode: Boolean
+    ) {
+        val available = snapshot.availableMemoryBytes
+            ?: throw IllegalArgumentException("available device memory telemetry unavailable")
+        val thermal = snapshot.thermalStatus
+            ?: throw IllegalArgumentException("device thermal telemetry unavailable")
+        require(schedulingPolicy.mayStart(snapshot, powerSaveMode)) {
+            "device scheduling policy blocks model load"
+        }
+        val power = PowerBudget(snapshot.batteryPercent, snapshot.isCharging, powerSaveMode)
+        require(power.allowHeavyInference()) { "power policy blocks heavy inference" }
+        val budget = RuntimeBudget.conservative(available, thermal)
+        require(!budget.pauseBackgroundInference) {
+            "thermal policy pauses background inference"
+        }
+        val decision = memoryArbiter.decideWithinBudget(
+            budget.maxModelMemoryBytes,
+            estimate,
+            budget.allowGpu
+        )
+        loadAfterDecision(artifact, decision)
+    }
+
+    private fun loadAfterDecision(artifact: ModelArtifact, decision: ModelLoadDecision) {
+        require(backends.containsKey(artifact.format)) { "unsupported model format" }
         require(decision.allowed) { decision.reason }
 
         // Stage and verify a private immutable copy before disturbing the active model.
