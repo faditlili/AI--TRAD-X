@@ -41,7 +41,9 @@ import com.aitradx.device.DeviceSnapshot
 import com.aitradx.model.ModelRuntimePhase
 import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.strategy.MarketIntelligenceSnapshot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private const val DEVICE_REFRESH_INTERVAL_MILLIS = 15_000L
 private const val MARKET_REFRESH_INTERVAL_MILLIS = 60_000L
@@ -62,7 +64,7 @@ fun DashboardScreen() {
     ) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                value = runCatching { deviceMonitor.capture() }.getOrNull()
+                value = withContext(Dispatchers.IO) { runCatching { deviceMonitor.capture() }.getOrNull() }
                 delay(DEVICE_REFRESH_INTERVAL_MILLIS)
             }
         }

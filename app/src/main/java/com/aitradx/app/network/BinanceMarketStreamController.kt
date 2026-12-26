@@ -82,6 +82,19 @@ class BinanceMarketStreamController(
         }
     }
 
+    /**
+     * Non-blocking teardown for Service.onDestroy(), which runs on the main thread.
+     * Closing the socket is immediate; coroutine cancellation completes cleanup on IO.
+     */
+    @Synchronized
+    fun stopImmediately() {
+        activeSession?.close()
+        activeSession = null
+        ownerJob?.cancel()
+        ownerJob = null
+        mutableHealth.value = MarketStreamHealth(phase = MarketStreamPhase.OFFLINE)
+    }
+
     private suspend fun runConnectionLoop() {
         var attempt = 0
         while (currentCoroutineContext().isActive) {
