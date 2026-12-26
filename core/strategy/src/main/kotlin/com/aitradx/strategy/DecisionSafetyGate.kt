@@ -11,14 +11,21 @@ import com.aitradx.risk.ExactRiskRequest
 /**
  * Final deterministic safety boundary between advisory strategy consensus and paper execution.
  *
- * A positive strategy consensus is never sufficient on its own: the order book must be
- * fresh/tradable and the exact-decimal risk gate must approve the proposed loss. This class
- * only returns an approval decision; it does not create or submit an order.
+ * A positive strategy consensus is never sufficient on its own: its evidence must be present
+ * and internally consistent, the order book must be fresh/tradable, and exact-decimal risk
+ * checks must approve the proposed loss. This class never creates or submits an order.
  */
 class DecisionSafetyGate(
     private val riskGate: ExactRiskGate,
-    private val marketQualityPolicy: MarketQualityPolicy = MarketQualityPolicy()
+    private val marketQualityPolicy: MarketQualityPolicy = MarketQualityPolicy(),
+    private val minimumAgreement: Int = 2,
+    private val minimumAgreementScore: Double = 0.65
 ) {
+    init {
+        require(minimumAgreement >= 1)
+        require(minimumAgreementScore.isFinite() && minimumAgreementScore in 0.0..1.0)
+    }
+
     fun evaluate(
         confluence: ConfluenceResult,
         orderBook: OrderBookSnapshot,
@@ -50,6 +57,32 @@ class DecisionSafetyGate(
                 reasons.addAll(confluence.blockedReasons)
             }
             return DecisionSafetyResult(false, null, quality, null, reasons.distinct())
+        }
+
+        // Revalidate the evidence at the final boundary. Do not trust a direction/score field
+        // alone: a forged, empty, duplicated, malformed, or cross-symbol vote set must fail closed.
+        val votes = confluence.votes
+        val structurallyValidVotes = votes.all {
+            it.strategyId.isNotBlank() &&
+                it.symbol == confluence.symbol &&
+                it.confidence.isFinite() &&
+                it.confidence in 0.0..1.0
+        }
+        val hasUniqueStrategyIds = votes.map { it.strategyId }.distinct().size == votes.size
+        val directionalAgreement = votes.count {
+            it.direction == confluence.direction && it.direction != Direction.NEUTRAL
+        }
+        val validScore = confluence.agreementScore.isFinite() &&
+            confluence.agreementScore in minimumAgreementScore..1.0
+        if (!structurallyValidVotes || !hasUniqueStrategyIds ||
+            directionalAgreement < minimumAgreement || !validScore) {
+            return DecisionSafetyResult(
+                approved = false,
+                direction = null,
+                marketQuality = quality,
+                risk = null,
+                reasons = listOf("strategy consensus evidence is insufficient or invalid")
+            )
         }
 
         val risk = riskGate.evaluate(riskRequest)

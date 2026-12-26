@@ -31,12 +31,19 @@ class DecisionSafetyGateTest {
         source = "unit-test"
     )
 
+    private fun vote(
+        id: String,
+        direction: Direction = Direction.LONG_BIAS,
+        symbol: String = "BTCUSDT",
+        confidence: Double = 0.8
+    ) = StrategyEvaluation(id, symbol, direction, confidence, listOf("unit-test"))
+
     private fun signal(direction: Direction = Direction.LONG_BIAS) = ConfluenceResult(
         symbol = "BTCUSDT",
         direction = direction,
         agreementScore = 0.8,
         regime = MarketRegime.TREND_UP,
-        votes = emptyList(),
+        votes = listOf(vote("strategy-a", direction), vote("strategy-b", direction)),
         blockedReasons = emptyList()
     )
 
@@ -107,5 +114,57 @@ class DecisionSafetyGateTest {
         assertNull(result.marketQuality)
         assertNull(result.risk)
         assertEquals(listOf("market symbol does not match strategy symbol"), result.reasons)
+    }
+
+    @Test fun emptyVotesCannotManufacturePositiveConsensus() {
+        val result = gate().evaluate(signal().copy(votes = emptyList()), book(), riskRequest(), 10_000L)
+        assertFalse(result.approved)
+        assertNull(result.risk)
+        assertEquals(listOf("strategy consensus evidence is insufficient or invalid"), result.reasons)
+    }
+
+    @Test fun duplicateStrategyIdsCannotManufactureAgreement() {
+        val result = gate().evaluate(
+            signal().copy(votes = listOf(vote("same"), vote("same"))),
+            book(), riskRequest(), 10_000L
+        )
+        assertFalse(result.approved)
+        assertNull(result.risk)
+    }
+
+    @Test fun crossSymbolVotesAreRejected() {
+        val result = gate().evaluate(
+            signal().copy(votes = listOf(vote("a"), vote("b", symbol = "ETHUSDT"))),
+            book(), riskRequest(), 10_000L
+        )
+        assertFalse(result.approved)
+        assertNull(result.risk)
+    }
+
+    @Test fun insufficientDirectionalVotesAreRejected() {
+        val result = gate().evaluate(
+            signal().copy(votes = listOf(vote("a"), vote("b", Direction.SHORT_BIAS))),
+            book(), riskRequest(), 10_000L
+        )
+        assertFalse(result.approved)
+        assertNull(result.risk)
+    }
+
+    @Test fun nonFiniteVoteConfidenceIsRejected() {
+        val result = gate().evaluate(
+            signal().copy(votes = listOf(vote("a"), vote("b", confidence = Double.NaN))),
+            book(), riskRequest(), 10_000L
+        )
+        assertFalse(result.approved)
+        assertNull(result.risk)
+    }
+
+    @Test fun scoreBelowThresholdIsRejected() {
+        val result = gate().evaluate(
+            signal().copy(agreementScore = 0.649),
+            book(), riskRequest(), 10_000L
+        )
+        assertFalse(result.approved)
+        assertNull(result.risk)
     }
 }
