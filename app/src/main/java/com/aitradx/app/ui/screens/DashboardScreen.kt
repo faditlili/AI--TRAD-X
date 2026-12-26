@@ -21,8 +21,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.aitradx.app.AiTradXApplication
+import com.aitradx.app.service.MarketStreamForegroundService
 import com.aitradx.app.data.MarketWatchlistRepository
 import com.aitradx.app.data.MarketWatchlistSnapshot
 import com.aitradx.app.device.AndroidDeviceMonitor
@@ -31,12 +33,17 @@ import com.aitradx.app.ui.components.DeviceHealthCard
 import com.aitradx.app.ui.components.MetricCard
 import com.aitradx.app.ui.components.MarketWatchlistCard
 import com.aitradx.app.ui.components.ProVitalIndicatorsCard
+import com.aitradx.app.ui.components.VitalLight
+import com.aitradx.app.ui.components.VitalLightState
 import com.aitradx.app.ui.components.RiskStatusCard
 import com.aitradx.app.ui.components.SectionHeader
 import com.aitradx.device.DeviceSnapshot
+import com.aitradx.model.ModelRuntimePhase
 import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.strategy.MarketIntelligenceSnapshot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private const val DEVICE_REFRESH_INTERVAL_MILLIS = 15_000L
 private const val MARKET_REFRESH_INTERVAL_MILLIS = 60_000L
@@ -45,16 +52,19 @@ private const val MARKET_REFRESH_INTERVAL_MILLIS = 60_000L
 fun DashboardScreen() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val app = remember(context) { context.applicationContext as AiTradXApplication }
     val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
-    val marketRepository = remember(context) {
-        MarketWatchlistRepository(context.applicationContext as AiTradXApplication)
-    }
+    val marketRepository = remember(context) { MarketWatchlistRepository(app) }
+    val modelRuntime = remember(context) { app.modelRuntime }
+    val modelRuntimeState by modelRuntime.state.collectAsStateWithLifecycle()
+    val streamHealth by MarketStreamForegroundService.health.collectAsStateWithLifecycle()
+
     val deviceSnapshot by produceState<DeviceSnapshot?>(
         initialValue = null, key1 = deviceMonitor, key2 = lifecycleOwner
     ) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                value = runCatching { deviceMonitor.capture() }.getOrNull()
+                value = withContext(Dispatchers.IO) { runCatching { deviceMonitor.capture() }.getOrNull() }
                 delay(DEVICE_REFRESH_INTERVAL_MILLIS)
             }
         }
@@ -74,14 +84,6 @@ fun DashboardScreen() {
     val ready = primaryMarket?.status == AnalysisDataStatus.READY
     // Never surface stale/rejected indicator values as current market intelligence.
     val validatedMarket = primaryMarket?.takeIf { ready }
-    val regime = validatedMarket?.regime?.regime?.name?.replace('_', ' ')
-    val atrPercent = validatedMarket?.indicators
-        ?.firstOrNull { it.name == "ATR_PERCENT" }?.value?.takeIf { it.isFinite() && it >= 0.0 }
-    val volatility = atrPercent?.let { "%.2f%% ATR".format(java.util.Locale.US, it) }
-    val coverage = marketSnapshot?.let { snapshot ->
-        val verified = snapshot.instruments.count { it.analysis?.status == AnalysisDataStatus.READY }
-        "$verified/${snapshot.instruments.size} markets"
-    }
     val signal = validatedMarket?.confluence
     val signalText = when {
         !ready -> "Waiting for verified market history."
@@ -108,22 +110,101 @@ fun DashboardScreen() {
 
         SectionHeader("Market pulse")
         ProVitalIndicatorsCard(
-            regime = regime,
-            breadth = marketSnapshot?.breadthLabel,
-            volatility = volatility,
-            coverage = coverage,
-            dataStatus = when {
-                ready -> "VERIFIED · BTCUSDT"
-                primaryMarket?.status == AnalysisDataStatus.STALE -> "STALE DATA"
-                primaryMarket?.status == AnalysisDataStatus.INVALID -> "DATA REJECTED"
-                else -> "AWAITING VERIFIED FEED"
-            },
+            indicators = listOf(
+                VitalLight(
+                    id = "market-data",
+                    title = "Market data",
+                    state = when (streamHealth.phase) {
+                        com.aitradx.app.network.MarketStreamPhase.CONNECTED -> VitalLightState.HEALTHY
+                        com.aitradx.app.network.MarketStreamPhase.CONNECTING -> VitalLightState.ACTIVE
+                        com.aitradx.app.network.MarketStreamPhase.DEGRADED -> VitalLightState.DEGRADED
+                        com.aitradx.app.network.MarketStreamPhase.OFFLINE -> VitalLightState.OFFLINE
+                        com.aitradx.app.network.MarketStreamPhase.UNKNOWN -> VitalLightState.UNKNOWN
+                    },
+                    detail = when (streamHealth.phase) {
+                        com.aitradx.app.network.MarketStreamPhase.CONNECTED ->
+                            "Binance kline stream is connected. Closed candles are persisted only after REST gap recovery."
+                        com.aitradx.app.network.MarketStreamPhase.CONNECTING ->
+                            "Synchronizing verified closed-candle history and establishing the live exchange stream."
+                        com.aitradx.app.network.MarketStreamPhase.DEGRADED ->
+                            "The live exchange stream is degraded and reconnecting. " + (streamHealth.lastError ?: "No further error detail.")
+                        com.aitradx.app.network.MarketStreamPhase.OFFLINE ->
+                            "The background market feed is stopped. Start it explicitly from Settings to keep it active outside the dashboard."
+                        com.aitradx.app.network.MarketStreamPhase.UNKNOWN ->
+                            "The live market stream has not reported a connection state yet."
+                    }
+                ),
+                VitalLight(
+                    id = "analysis",
+                    title = "Quant analysis",
+                    state = when {
+                        ready -> VitalLightState.HEALTHY
+                        primaryMarket?.status == AnalysisDataStatus.STALE -> VitalLightState.DEGRADED
+                        primaryMarket?.status == AnalysisDataStatus.INVALID -> VitalLightState.ERROR
+                        else -> VitalLightState.UNKNOWN
+                    },
+                    detail = when {
+                        ready -> "The closed-candle analysis completed and passed its data-quality requirements."
+                        primaryMarket?.status == AnalysisDataStatus.STALE -> "Analysis inputs are stale; current indicator values are withheld."
+                        primaryMarket?.status == AnalysisDataStatus.INVALID -> "Analysis inputs were rejected by validation."
+                        else -> "The analysis engine has not produced a verified result."
+                    }
+                ),
+                VitalLight(
+                    id = "risk-analytics",
+                    title = "Cross-asset risk",
+                    state = when {
+                        marketSnapshot?.crossAssetRisk == null -> VitalLightState.UNKNOWN
+                        marketSnapshot!!.crossAssetRisk!!.symbols.size < MarketWatchlistSnapshot.MINIMUM_BREADTH_COVERAGE -> VitalLightState.DEGRADED
+                        marketSnapshot!!.crossAssetRisk!!.observationsBySymbol.values.count { it >= 20 } < MarketWatchlistSnapshot.MINIMUM_BREADTH_COVERAGE -> VitalLightState.DEGRADED
+                        else -> VitalLightState.HEALTHY
+                    },
+                    detail = marketSnapshot?.crossAssetRisk?.let { risk ->
+                        val readySymbols = risk.observationsBySymbol.values.count { it >= 20 }
+                        "Cross-asset correlation, beta and volatility analytics use aligned closed-candle returns. " +
+                            "$readySymbols of ${risk.symbols.size} instruments have at least 20 valid return observations; " +
+                            "snapshot timestamp ${risk.asOfTimestamp}."
+                    } ?: "Cross-asset risk analytics are waiting for at least three instruments with sufficient aligned closed-candle history."
+                ),
+                VitalLight(
+                    id = "models",
+                    title = "Local models",
+                    state = when (modelRuntimeState.phase) {
+                        ModelRuntimePhase.READY -> VitalLightState.HEALTHY
+                        ModelRuntimePhase.GENERATING -> VitalLightState.ACTIVE
+                        ModelRuntimePhase.LOADING, ModelRuntimePhase.UNLOADING -> VitalLightState.DEGRADED
+                        ModelRuntimePhase.FAILED -> VitalLightState.ERROR
+                        ModelRuntimePhase.IDLE -> VitalLightState.UNKNOWN
+                    },
+                    detail = when (modelRuntimeState.phase) {
+                        ModelRuntimePhase.READY -> "Verified local model " + modelRuntimeState.activeModelId + " is loaded in the native inference backend."
+                        ModelRuntimePhase.GENERATING -> "Local inference is actively generating output."
+                        ModelRuntimePhase.LOADING -> "The selected GGUF model is being verified and loaded."
+                        ModelRuntimePhase.UNLOADING -> "The local model is releasing native resources."
+                        ModelRuntimePhase.FAILED -> "The local model runtime failed (" + (modelRuntimeState.lastErrorCode ?: "unknown error") + ")."
+                        ModelRuntimePhase.IDLE -> "No local model is loaded. Importing a GGUF file does not mean inference is ready."
+                    }
+                ),
+                VitalLight(
+                    id = "network",
+                    title = "Device network",
+                    state = when {
+                        deviceSnapshot == null -> VitalLightState.UNKNOWN
+                        deviceSnapshot!!.validatedInternet -> VitalLightState.HEALTHY
+                        deviceSnapshot!!.networkTransport.isEmpty() -> VitalLightState.OFFLINE
+                        else -> VitalLightState.DEGRADED
+                    },
+                    detail = when {
+                        deviceSnapshot == null -> "Android network telemetry has not been captured yet."
+                        deviceSnapshot!!.validatedInternet -> "Android reports validated internet access. Exchange endpoint health is checked separately."
+                        deviceSnapshot!!.networkTransport.isEmpty() -> "Android reports no active network transport."
+                        else -> "A network transport exists, but Android has not validated internet access."
+                    }
+                )
+            ),
             modifier = Modifier.fillMaxWidth()
         )
-        MarketWatchlistCard(
-            snapshot = marketSnapshot,
-            modifier = Modifier.fillMaxWidth()
-        )
+        MarketWatchlistCard(snapshot = marketSnapshot, modifier = Modifier.fillMaxWidth())
 
         AIAdvisoryCard(
             summary = signalText,
@@ -133,18 +214,8 @@ fun DashboardScreen() {
 
         SectionHeader("Quant engine")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricCard(
-                "RSI · 14",
-                indicatorValue(validatedMarket, "RSI_14"),
-                "Wilder momentum",
-                Modifier.weight(1f)
-            )
-            MetricCard(
-                "ADX · 14",
-                indicatorValue(validatedMarket, "ADX_14"),
-                "Trend strength",
-                Modifier.weight(1f)
-            )
+            MetricCard("RSI · 14", indicatorValue(validatedMarket, "RSI_14"), "Wilder momentum", Modifier.weight(1f))
+            MetricCard("ADX · 14", indicatorValue(validatedMarket, "ADX_14"), "Trend strength", Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MetricCard(
@@ -153,23 +224,17 @@ fun DashboardScreen() {
                 "12 / 26 / 9",
                 Modifier.weight(1f)
             )
-            MetricCard(
-                "VWAP",
-                indicatorValue(validatedMarket, "VWAP"),
-                "Volume weighted",
-                Modifier.weight(1f)
-            )
+            MetricCard("VWAP", indicatorValue(validatedMarket, "VWAP"), "Volume weighted", Modifier.weight(1f))
         }
 
         SectionHeader("System overview")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MetricCard(
                 "Market feed",
-                if (ready) "Connected" else "Unavailable",
+                if (ready) "History ready" else "Unavailable",
                 primaryMarket?.let { it.status.name } ?: "No verified snapshot",
                 Modifier.weight(1f)
             )
-            MetricCard("Local models", "Not reported", "Runtime state not connected", Modifier.weight(1f))
         }
 
         SectionHeader("Device status")

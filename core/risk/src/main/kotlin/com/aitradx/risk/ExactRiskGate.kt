@@ -31,19 +31,23 @@ class ExactRiskGate(private val policy: ExactRiskPolicy) {
         if (!policy.enabled) return reject("trading disabled")
         if (request.equity <= BigDecimal.ZERO) return reject("invalid equity")
         if (request.proposedLoss <= BigDecimal.ZERO) return reject("invalid proposed loss")
-        if (request.portfolioRiskPct < BigDecimal.ZERO) return reject("invalid portfolio risk")
-        if (request.dailyLossPct < BigDecimal.ZERO) return reject("invalid daily loss")
+        if (request.portfolioRiskPct < BigDecimal.ZERO || request.portfolioRiskPct > BigDecimal("100")) {
+            return reject("invalid portfolio risk")
+        }
+        if (request.dailyLossPct < BigDecimal.ZERO || request.dailyLossPct > BigDecimal("100")) {
+            return reject("invalid daily loss")
+        }
 
         val tradeRiskPct = request.proposedLoss.multiply(BigDecimal("100"))
-            .divide(request.equity, 34, RoundingMode.HALF_EVEN)
+            .divide(request.equity, 34, RoundingMode.CEILING)
         if (tradeRiskPct > policy.maxRiskPerTradePct) {
             return ExactRiskDecision(false, listOf("per-trade limit exceeded"), tradeRiskPct)
         }
         if (request.portfolioRiskPct.add(tradeRiskPct) > policy.maxPortfolioRiskPct) {
             return ExactRiskDecision(false, listOf("portfolio limit exceeded"), tradeRiskPct)
         }
-        if (request.dailyLossPct >= policy.maxDailyLossPct) {
-            return ExactRiskDecision(false, listOf("daily loss limit reached"), tradeRiskPct)
+        if (request.dailyLossPct.add(tradeRiskPct) >= policy.maxDailyLossPct) {
+            return ExactRiskDecision(false, listOf("daily loss limit reached after proposed trade"), tradeRiskPct)
         }
         return ExactRiskDecision(true, emptyList(), tradeRiskPct)
     }

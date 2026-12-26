@@ -30,7 +30,10 @@ data class ConfluenceResult(
     val agreementScore: Double,
     val regime: MarketRegime,
     val votes: List<StrategyEvaluation>,
-    val blockedReasons: List<String>
+    val blockedReasons: List<String>,
+    val requiredAgreement: Int = 2,
+    val requiredDirectionalScore: Double = 0.65,
+    val voteWeights: Map<String, Double> = emptyMap()
 )
 
 class ConfluenceEngine(
@@ -109,9 +112,28 @@ class ConfluenceEngine(
             Direction.SHORT_BIAS -> shortScore / totalWeight
             Direction.NEUTRAL -> maxOf(longScore, shortScore) / totalWeight
         }.coerceIn(0.0, 1.0)
-        return ConfluenceResult(context.symbol, accepted, score, regime, votes, reasons)
+        return ConfluenceResult(
+            symbol = context.symbol,
+            direction = accepted,
+            agreementScore = score,
+            regime = regime,
+            votes = votes,
+            blockedReasons = reasons,
+            requiredAgreement = config.minimumAgreement,
+            requiredDirectionalScore = config.minimumDirectionalScore,
+            voteWeights = votes.associate { it.strategyId to (weights[it.strategyId] ?: 1.0) }
+        )
     }
 
     private fun blocked(symbol: String, regime: MarketRegime, reason: String) =
-        ConfluenceResult(symbol, Direction.NEUTRAL, 0.0, regime, emptyList(), listOf(reason))
+        ConfluenceResult(
+            symbol = symbol,
+            direction = Direction.NEUTRAL,
+            agreementScore = 0.0,
+            regime = regime,
+            votes = emptyList(),
+            blockedReasons = listOf(reason),
+            requiredAgreement = config.minimumAgreement,
+            requiredDirectionalScore = config.minimumDirectionalScore
+        )
 }

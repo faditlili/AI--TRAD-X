@@ -17,7 +17,8 @@ internal object GgufTestFixture {
         tensorOffsets: List<Long> = listOf(0L),
         tensorType: Long = 0L,
         dimensions: List<Long> = listOf(32L),
-        payloadBytes: Int = 128
+        payloadBytes: Int = 128,
+        memoryMetadata: Boolean = false
     ): File {
         val bytes = ByteArrayOutputStream()
         val output = DataOutputStream(bytes)
@@ -40,6 +41,15 @@ internal object GgufTestFixture {
             string("general.alignment")
             u32(4L)
             u32(alignment)
+        }
+        if (memoryMetadata) {
+            require(metadataCount == 7L)
+            string("general.architecture"); u32(8L); string("llama")
+            string("llama.block_count"); u32(4L); u32(32L)
+            string("llama.embedding_length"); u32(4L); u32(4096L)
+            string("llama.attention.head_count"); u32(4L); u32(32L)
+            string("llama.attention.head_count_kv"); u32(4L); u32(8L)
+            string("llama.context_length"); u32(4L); u32(4096L)
         }
         repeat(tensorOffsets.size) { index ->
             string("weight-$index")

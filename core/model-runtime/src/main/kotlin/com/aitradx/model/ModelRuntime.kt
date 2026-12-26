@@ -79,17 +79,24 @@ class ModelRuntime(
 
     /** Keep an already active model READY if a replacement request is rejected. */
     private fun publishRejectedLoad(failure: Throwable) {
-        publish(if (active == null) ModelRuntimePhase.FAILED else ModelRuntimePhase.READY, failure)
+        val currentPhase = mutableState.value.phase
+        val nextPhase = when {
+            active == null -> ModelRuntimePhase.FAILED
+            currentPhase == ModelRuntimePhase.FAILED -> ModelRuntimePhase.FAILED
+            else -> ModelRuntimePhase.READY
+        }
+        publish(nextPhase, failure)
     }
 
     private fun loadAfterDecision(artifact: ModelArtifact, decision: ModelLoadDecision) {
         require(backends.containsKey(artifact.format)) { "unsupported model format" }
         require(decision.allowed) { decision.reason }
+        val phaseBeforeLoad = mutableState.value.phase
         publish(ModelRuntimePhase.LOADING)
         try {
             // Verify and stage an immutable private copy before disturbing the active model.
             val staged = artifactStager.stage(artifact)
-            if (active == staged) {
+            if (active == staged && phaseBeforeLoad == ModelRuntimePhase.READY) {
                 publish(ModelRuntimePhase.READY)
                 return
             }
@@ -100,8 +107,8 @@ class ModelRuntime(
                 try {
                     previousBackend!!.unload()
                 } catch (failure: Throwable) {
-                    active = null
-                    activeBudgetBytes = null
+                    // Keep ownership of the previous runtime when native shutdown fails.
+                    // The UI can then expose a retryable unload instead of losing track of it.
                     publish(ModelRuntimePhase.FAILED, failure)
                     throw failure
                 }
@@ -115,7 +122,17 @@ class ModelRuntime(
                 activeBudgetBytes = decision.budgetBytes
                 publish(ModelRuntimePhase.READY)
             } catch (failure: Throwable) {
-                runCatching { backend.unload() }.onFailure(failure::addSuppressed)
+                val replacementCleanup = runCatching { backend.unload() }.exceptionOrNull()
+                if (replacementCleanup != null) {
+                    // A failed cleanup still represents native ownership. Preserve an explicit
+                    // identity so the UI/runtime can retry unload instead of orphaning JNI state.
+                    failure.addSuppressed(replacementCleanup)
+                    active = staged
+                    activeBudgetBytes = decision.budgetBytes
+                    publish(ModelRuntimePhase.FAILED, failure)
+                    throw failure
+                }
+
                 var restored = false
                 if (previous != null && previousBudget != null && previousBackend != null) {
                     runCatching { previousBackend.load(previous, previousBudget) }
@@ -126,9 +143,17 @@ class ModelRuntime(
                         }
                         .onFailure { restoreFailure ->
                             failure.addSuppressed(restoreFailure)
-                            runCatching { previousBackend.unload() }.onFailure(failure::addSuppressed)
-                            active = null
-                            activeBudgetBytes = null
+                            val restoreCleanup = runCatching { previousBackend.unload() }.exceptionOrNull()
+                            if (restoreCleanup != null) {
+                                // The previous backend may also have partially initialized.
+                                // Keep its identity until native cleanup can be retried.
+                                failure.addSuppressed(restoreCleanup)
+                                active = previous
+                                activeBudgetBytes = previousBudget
+                            } else {
+                                active = null
+                                activeBudgetBytes = null
+                            }
                         }
                 }
                 publish(if (restored) ModelRuntimePhase.READY else ModelRuntimePhase.FAILED, failure)
@@ -136,7 +161,12 @@ class ModelRuntime(
             }
         } catch (failure: Throwable) {
             if (mutableState.value.lastErrorCode == null) {
-                publish(if (active == null) ModelRuntimePhase.FAILED else ModelRuntimePhase.READY, failure)
+                val failurePhase = when {
+                    active == null -> ModelRuntimePhase.FAILED
+                    phaseBeforeLoad == ModelRuntimePhase.FAILED -> ModelRuntimePhase.FAILED
+                    else -> ModelRuntimePhase.READY
+                }
+                publish(failurePhase, failure)
             }
             throw failure
         }
@@ -146,6 +176,9 @@ class ModelRuntime(
     fun generate(prompt: String, maxTokens: Int): String {
         require(prompt.isNotBlank() && maxTokens > 0)
         val artifact = active ?: error("no model loaded")
+        check(mutableState.value.phase == ModelRuntimePhase.READY) {
+            "model runtime is not READY; resolve the current runtime fault before inference"
+        }
         publish(ModelRuntimePhase.GENERATING)
         return try {
             backends.getValue(artifact.format).generate(prompt, maxTokens).also {
@@ -171,10 +204,14 @@ class ModelRuntime(
             failure = caught
             throw caught
         } finally {
-            active = null
-            activeBudgetBytes = null
-            if (failure == null) publish(ModelRuntimePhase.IDLE)
-            else publish(ModelRuntimePhase.FAILED, failure)
+            if (failure == null) {
+                active = null
+                activeBudgetBytes = null
+                publish(ModelRuntimePhase.IDLE)
+            } else {
+                // Preserve the active model identity so cleanup can be retried safely.
+                publish(ModelRuntimePhase.FAILED, failure)
+            }
         }
     }
 }

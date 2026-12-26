@@ -1,8 +1,9 @@
 package com.aitradx.trading
 
-import com.aitradx.risk.RiskGate
-import com.aitradx.risk.RiskRequest
+import com.aitradx.market.OrderBookSnapshot
+import com.aitradx.risk.ExactRiskRequest
 import com.aitradx.strategy.AnalysisDataStatus
+import com.aitradx.strategy.DecisionSafetyGate
 import com.aitradx.strategy.Direction
 import com.aitradx.strategy.MarketIntelligenceSnapshot
 import com.aitradx.strategy.StrategyEvaluation
@@ -17,25 +18,12 @@ data class TradeSignalDecision(
 )
 
 /**
- * Binds a numerical risk calculation to the exact market intent it is meant
- * to authorize. The risk module remains instrument-agnostic; this boundary
- * prevents a valid risk result for another symbol or side being reused.
- */
-data class TradeRiskRequest(
-    val symbol: String,
-    val action: TradeAction,
-    val risk: RiskRequest
-) {
-    init {
-        require(symbol.isNotBlank()) { "risk request symbol must not be blank" }
-        require(action != TradeAction.HOLD) { "risk request must authorize BUY or SELL" }
-    }
-}
-
-/**
- * Converts a strategy bias into an actionable paper-trading intent only when
- * the signal is valid, sufficiently confident and based on a fresh closed candle.
- * This component never places an order.
+ * Converts market intelligence into a paper-trading intent.
+ *
+ * The basic decide overload is advisory only. An actionable BUY/SELL decision
+ * intended for paper execution must use the overload that requires the final
+ * DecisionSafetyGate, a current order-book snapshot and exact-decimal risk input.
+ * This engine never creates, persists or submits an order.
  */
 class TradeSignalDecisionEngine(
     private val minimumConfidence: Double = 0.70,
@@ -47,10 +35,6 @@ class TradeSignalDecisionEngine(
         require(maximumSignalAgeMillis > 0)
     }
 
-    /**
-     * Consumes the complete market-intelligence result rather than an isolated
-     * strategy vote. Invalid, stale, incomplete or non-consensus snapshots fail closed.
-     */
     fun decide(snapshot: MarketIntelligenceSnapshot, nowMillis: Long): TradeSignalDecision {
         val confidence = snapshot.confluence.agreementScore
         fun hold(reason: String) = TradeSignalDecision(
@@ -79,41 +63,51 @@ class TradeSignalDecisionEngine(
     }
 
     /**
-     * Full advisory-to-risk gate. The risk request must be bound to the exact
-     * symbol and BUY/SELL action produced by market intelligence. This still
-     * does not create, persist or submit an order.
+     * Mandatory final authorization path for actionable paper-trading intents.
+     * The market book, confluence evidence and exact risk request are rechecked
+     * together at the final boundary. Any missing, stale or mismatched input
+     * returns HOLD.
      */
     fun decide(
         snapshot: MarketIntelligenceSnapshot,
-        riskGate: RiskGate,
-        riskRequest: TradeRiskRequest,
+        safetyGate: DecisionSafetyGate,
+        orderBook: OrderBookSnapshot,
+        riskRequest: ExactRiskRequest,
         nowMillis: Long
     ): TradeSignalDecision {
-        val marketDecision = decide(snapshot, nowMillis)
-        if (marketDecision.action == TradeAction.HOLD) return marketDecision
-        if (riskRequest.symbol != marketDecision.symbol) {
-            return marketDecision.copy(
+        val advisory = decide(snapshot, nowMillis)
+        if (advisory.action == TradeAction.HOLD) return advisory
+
+        val expectedDirection = when (advisory.action) {
+            TradeAction.BUY -> Direction.LONG_BIAS
+            TradeAction.SELL -> Direction.SHORT_BIAS
+            TradeAction.HOLD -> return advisory
+        }
+        if (orderBook.symbol.value != snapshot.symbol) {
+            return advisory.copy(
                 action = TradeAction.HOLD,
-                reasons = (marketDecision.reasons + "risk request symbol does not match market intent").distinct()
+                reasons = (advisory.reasons + "order book symbol does not match market intent").distinct()
             )
         }
-        if (riskRequest.action != marketDecision.action) {
-            return marketDecision.copy(
+        val authorization = safetyGate.evaluate(
+            confluence = snapshot.confluence,
+            orderBook = orderBook,
+            riskRequest = riskRequest,
+            nowMillis = nowMillis
+        )
+        if (!authorization.approved || authorization.direction != expectedDirection) {
+            return advisory.copy(
                 action = TradeAction.HOLD,
-                reasons = (marketDecision.reasons + "risk request side does not match market intent").distinct()
+                reasons = (advisory.reasons + authorization.reasons +
+                    if (authorization.approved) listOf("safety gate direction does not match market intent")
+                    else listOf("final decision safety gate blocked paper intent")
+                ).distinct()
             )
         }
-        val riskDecision = riskGate.evaluate(riskRequest.risk)
-        return if (riskDecision.allowed) {
-            marketDecision.copy(reasons = (marketDecision.reasons + "risk policy passed").distinct())
-        } else {
-            marketDecision.copy(
-                action = TradeAction.HOLD,
-                reasons = (marketDecision.reasons + riskDecision.reasons + "risk gate blocked paper intent").distinct()
-            )
-        }
+        return advisory.copy(reasons = (advisory.reasons + "market quality, consensus and exact risk gates passed").distinct())
     }
 
+    /** Advisory conversion only; this overload cannot authorize execution. */
     fun decide(
         evaluation: StrategyEvaluation,
         latestCandleClosedAt: Long,

@@ -14,8 +14,13 @@ private class FakeBackend : ModelBackend {
     override val format = ModelFormat.GGUF
     var loaded = false
     var failLoad = false
+    var failGenerate = false
+    var failUnload = false
     var failOnLoadCall: Int? = null
+    var failOnLoadCalls: Set<Int> = emptySet()
+    var failUnloadOnCall: Int? = null
     var loadCalls = 0
+    var unloadCalls = 0
     var lastLoadedArtifact: ModelArtifact? = null
     var lastBudgetBytes: Long? = null
     override fun load(artifact: ModelArtifact, memoryBudgetBytes: Long) {
@@ -23,10 +28,17 @@ private class FakeBackend : ModelBackend {
         lastLoadedArtifact = artifact
         lastBudgetBytes = memoryBudgetBytes
         loaded = true
-        if (failLoad || loadCalls == failOnLoadCall) error("native initialization failed")
+        if (failLoad || loadCalls == failOnLoadCall || loadCalls in failOnLoadCalls) error("native initialization failed")
     }
-    override fun generate(prompt: String, maxTokens: Int) = "ok"
-    override fun unload() { loaded = false }
+    override fun generate(prompt: String, maxTokens: Int): String {
+        if (failGenerate) error("native generation failed")
+        return "ok"
+    }
+    override fun unload() {
+        unloadCalls++
+        if (failUnload || unloadCalls == failUnloadOnCall) error("native shutdown failed")
+        loaded = false
+    }
 }
 
 class ModelRuntimeTest {
@@ -67,6 +79,54 @@ class ModelRuntimeTest {
             assertFalse(backend.loaded)
             assertEquals(ModelRuntimePhase.IDLE, runtime.state.value.phase)
             assertNull(runtime.state.value.activeModelId)
+        }
+    }
+
+    @Test fun loadingTheSameReadyArtifactIsIdempotent() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend()
+            val runtime = runtime(backend, cache)
+            runtime.load(artifact, estimate(), 1_000, false)
+            runtime.load(artifact, estimate(), 1_000, false)
+            assertEquals(1, backend.loadCalls)
+            assertEquals(0, backend.unloadCalls)
+            assertEquals(ModelRuntimePhase.READY, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+        }
+    }
+
+    @Test fun unloadsActiveModelAfterGenerationFailure() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend().apply { failGenerate = true }
+            val runtime = runtime(backend, cache)
+            runtime.load(artifact, estimate(), 1_000, false)
+            assertFailsWith<IllegalStateException> { runtime.generate("trigger failure", 8) }
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+            assertTrue(backend.loaded)
+
+            runtime.unload()
+
+            assertFalse(backend.loaded)
+            assertEquals(ModelRuntimePhase.IDLE, runtime.state.value.phase)
+            assertNull(runtime.state.value.activeModelId)
+        }
+    }
+
+    @Test fun rejectedReplacementDoesNotMaskAnExistingRuntimeFault() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend().apply { failGenerate = true }
+            val runtime = runtime(backend, cache)
+            runtime.load(artifact, estimate(), 1_000, false)
+            assertFailsWith<IllegalStateException> { runtime.generate("trigger fault", 8) }
+            val invalidReplacement = artifact.copy(id = "bad-replacement", sha256 = "b".repeat(64))
+            assertFailsWith<IllegalArgumentException> {
+                runtime.load(invalidReplacement, estimate(), 1_000, false)
+            }
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+            assertFailsWith<IllegalStateException> { runtime.generate("must remain blocked", 8) }
+            runtime.unload()
         }
     }
 
@@ -173,6 +233,54 @@ class ModelRuntimeTest {
         }
     }
 
+    @Test fun retainsRetryableOwnershipWhenPartialLoadCleanupFails() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend().apply {
+                failLoad = true
+                failUnload = true
+            }
+            val runtime = runtime(backend, cache)
+            assertFailsWith<IllegalStateException> {
+                runtime.load(artifact, estimate(), 1_000, false)
+            }
+            assertTrue(backend.loaded)
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+            assertFailsWith<IllegalStateException> { runtime.generate("must not run", 4) }
+
+            backend.failUnload = false
+            backend.failLoad = false
+            runtime.load(artifact, estimate(), 1_000, false)
+            assertEquals(ModelRuntimePhase.READY, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+            runtime.unload()
+            assertFalse(backend.loaded)
+            assertEquals(ModelRuntimePhase.IDLE, runtime.state.value.phase)
+            assertNull(runtime.state.value.activeModelId)
+        }
+    }
+
+    @Test fun retainsRetryableOwnershipWhenPreviousModelRestoreCleanupFails() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend()
+            val runtime = runtime(backend, cache)
+            runtime.load(artifact, estimate(), 1_000, false)
+            backend.failOnLoadCalls = setOf(2, 3)
+            backend.failUnloadOnCall = 3
+            assertFailsWith<IllegalStateException> {
+                runtime.load(artifact.copy(id = "replacement", displayName = "Replacement"), estimate(), 1_000, false)
+            }
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+            assertFailsWith<IllegalStateException> { runtime.generate("must not run", 4) }
+
+            backend.failUnloadOnCall = null
+            runtime.unload()
+            assertEquals(ModelRuntimePhase.IDLE, runtime.state.value.phase)
+            assertFalse(backend.loaded)
+        }
+    }
+
     @Test fun restoresPreviousModelWhenReplacementFailsToLoad() {
         withArtifact { artifact, cache ->
             val backend = FakeBackend()
@@ -188,6 +296,27 @@ class ModelRuntimeTest {
             assertEquals(3, backend.loadCalls)
             assertEquals(ModelRuntimePhase.READY, runtime.state.value.phase)
             assertEquals(artifact.id, runtime.state.value.activeModelId)
+        }
+    }
+
+    @Test fun retainsModelOwnershipWhenNativeUnloadFailsAndAllowsRetry() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend().apply { failUnload = true }
+            val runtime = runtime(backend, cache)
+            runtime.load(artifact, estimate(), 1_000, false)
+
+            assertFailsWith<IllegalStateException> { runtime.unload() }
+
+            assertTrue(backend.loaded)
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+
+            backend.failUnload = false
+            runtime.unload()
+
+            assertFalse(backend.loaded)
+            assertEquals(ModelRuntimePhase.IDLE, runtime.state.value.phase)
+            assertNull(runtime.state.value.activeModelId)
         }
     }
 
