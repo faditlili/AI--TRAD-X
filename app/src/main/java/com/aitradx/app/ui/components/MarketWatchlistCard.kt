@@ -50,6 +50,28 @@ fun MarketWatchlistCard(
                 )
             }
 
+            if (snapshot != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    BreadthMetric("ADV", snapshot.advancingCount, MaterialTheme.colorScheme.primary)
+                    BreadthMetric("DECL", snapshot.decliningCount, MaterialTheme.colorScheme.error)
+                    BreadthMetric("FLAT", snapshot.unchangedCount, MaterialTheme.colorScheme.onSurfaceVariant)
+                    BreadthMetric(
+                        "BREADTH",
+                        snapshot.breadthPercent?.let { String.format(Locale.US, "%.0f%%", it) } ?: "—",
+                        MaterialTheme.colorScheme.primary
+                    )
+                }
+                Text(
+                    "${snapshot.validMoveCount}/${snapshot.instruments.size} valid one-minute moves · ${snapshot.breadthLabel}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             if (snapshot == null) {
                 Text(
                     "Waiting for exchange-verified market snapshots.",
@@ -128,3 +150,20 @@ fun MarketWatchlistCard(
 }
 
 private val priceFormat = DecimalFormat("#,##0.########", DecimalFormatSymbols.getInstance(Locale.US))
+
+@Composable
+private fun BreadthMetric(label: String, value: Any, color: androidx.compose.ui.graphics.Color) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            value.toString(),
+            style = MaterialTheme.typography.titleMedium,
+            color = color,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
