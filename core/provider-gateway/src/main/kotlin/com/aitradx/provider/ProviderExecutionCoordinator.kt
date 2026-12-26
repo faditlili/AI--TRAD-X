@@ -37,17 +37,14 @@ class ProviderExecutionCoordinator(
         var fallbacksUsed = 0
         val maxProviders = if (repeatSafe && fallbackPolicy.allowFallback) {
             1 + fallbackPolicy.maximumFallbacks
-        } else {
-            1
-        }
+        } else 1
 
         while (attempted.size < maxProviders) {
             val remaining = eligibleConfigs.filterNot { it.id in attempted }
             val selected = router.select(remaining, health, nowMillis())
                 ?: return ProviderExecutionResult.Failure(
                     lastFailure ?: ProviderUnavailableException("No healthy eligible provider"),
-                    attempted.toList(),
-                    fallbacksUsed
+                    attempted.toList(), fallbacksUsed
                 )
 
             if (attempted.isNotEmpty()) fallbacksUsed++
@@ -56,12 +53,10 @@ class ProviderExecutionCoordinator(
                 attempted += selected.id
                 continue
             }
-
             val quotaPolicy = quotaPolicies[selected.id]
                 ?: return ProviderExecutionResult.Failure(
                     ProviderQuotaConfigurationMissingException(selected.id),
-                    attempted.toList(),
-                    fallbacksUsed
+                    attempted.toList(), fallbacksUsed
                 )
 
             attempted += selected.id
@@ -69,32 +64,20 @@ class ProviderExecutionCoordinator(
             val attempts = if (repeatSafe) retryPolicy.maxAttempts else 1
 
             for (attempt in 1..attempts) {
-                // Each remote attempt can be billed independently. Never share one reservation
-                // across retries or providers, and retain ambiguous attempts for reconciliation.
-                val reservation = quotaPolicy.reserve(request, selected.id, attempt)
+                val reservation = quotaPolicy.reserve(request, selected.id, selected.model, attempt)
                     ?: return ProviderExecutionResult.Failure(
                         ProviderQuotaExceededException(selected.id),
-                        attempted.toList(),
-                        fallbacksUsed
+                        attempted.toList(), fallbacksUsed
                     )
-                try {
-                    val response = withTimeout(selected.timeoutMillis) {
-                        adapter.complete(request)
-                    }
-                    if (response.inputTokens == null || response.outputTokens == null) {
-                        return ProviderExecutionResult.Failure(
-                            ProviderUsageUnavailableException(selected.id),
-                            attempted.toList(),
-                            fallbacksUsed
-                        )
-                    }
-                    quotaPolicy.settle(reservation, response.inputTokens, response.outputTokens)
-                    breaker?.recordSuccess()
-                    return ProviderExecutionResult.Success(selected.id, response, attempt)
+
+                val response = try {
+                    withTimeout(selected.timeoutMillis) { adapter.complete(request) }
                 } catch (timeout: TimeoutCancellationException) {
                     breaker?.recordFailure(nowMillis())
                     lastFailure = ProviderTimeoutException(selected.id, selected.timeoutMillis, timeout)
-                    if (!repeatSafe || attempt == attempts || !retryable(lastFailure)) break
+                    if (!repeatSafe || attempt == attempts || !retryable(lastFailure!!)) break
+                    delay(retryPolicy.delayForAttempt(attempt))
+                    continue
                 } catch (cancelled: CancellationException) {
                     breaker?.recordNeutral()
                     throw cancelled
@@ -102,63 +85,115 @@ class ProviderExecutionCoordinator(
                     breaker?.recordFailure(nowMillis())
                     lastFailure = failure
                     if (!repeatSafe || attempt == attempts || !retryable(failure)) break
+                    delay(retryPolicy.delayForAttempt(attempt))
+                    continue
                 }
 
-                delay(retryPolicy.delayForAttempt(attempt))
+                if (response.inputTokens == null || response.outputTokens == null) {
+                    return ProviderExecutionResult.Failure(
+                        ProviderUsageUnavailableException(selected.id),
+                        attempted.toList(), fallbacksUsed
+                    )
+                }
+
+                // Settlement is deliberately outside the adapter catch/retry block:
+                // a local persistence error must never trigger a second paid provider call.
+                val settlement = try {
+                    quotaPolicy.settle(reservation, response.inputTokens, response.outputTokens, nowMillis())
+                } catch (failure: Exception) {
+                    return ProviderExecutionResult.Failure(
+                        ProviderQuotaSettlementException(selected.id, failure),
+                        attempted.toList(), fallbacksUsed
+                    )
+                }
+                if (settlement == ProviderQuotaSettlement.UNKNOWN_RESERVATION ||
+                    settlement == ProviderQuotaSettlement.ALREADY_FINAL
+                ) {
+                    return ProviderExecutionResult.Failure(
+                        ProviderQuotaSettlementException(selected.id),
+                        attempted.toList(), fallbacksUsed
+                    )
+                }
+                breaker?.recordSuccess()
+                return ProviderExecutionResult.Success(selected.id, response, attempt)
             }
-            // Reservations for failed/ambiguous attempts remain pending for reconciliation.
         }
 
         return ProviderExecutionResult.Failure(
             lastFailure ?: ProviderUnavailableException("No healthy eligible provider"),
-            attempted.toList(),
-            fallbacksUsed
+            attempted.toList(), fallbacksUsed
         )
     }
 }
 
-data class ProviderQuotaPolicy(
-    val ledger: QuotaLedger,
-    val pricing: TokenPricing,
-    val maximumInputTokens: Long
+class ProviderQuotaPolicy(
+    private val store: ProviderQuotaReservationStore,
+    private val budget: QuotaBudget,
+    private val pricing: TokenPricing,
+    private val maximumInputTokens: Long,
+    private val dayKey: String,
+    private val clockMillis: () -> Long = { System.currentTimeMillis() }
 ) {
-    init { require(maximumInputTokens >= 0) }
-
-    internal fun reserve(
-        request: ProviderRequest,
-        providerId: String,
-        attempt: Int
-    ): QuotaLedger.Reservation? {
-        require(providerId.isNotBlank() && attempt > 0)
-        val maximumOutputTokens = request.maxTokens.toLong()
-        val maximumTotalTokens = Math.addExact(maximumInputTokens, maximumOutputTokens)
-        val maximumSpend = ProviderCostEstimator.estimate(
-            maximumInputTokens, maximumOutputTokens, pricing
-        )
-        val attemptId = "${request.requestId}:${providerId}:${attempt}"
-        return ledger.reserve(attemptId, maximumTotalTokens, maximumSpend)
+    init {
+        require(maximumInputTokens >= 0)
+        require(dayKey.isNotBlank())
     }
 
-    internal fun settle(
-        reservation: QuotaLedger.Reservation,
+    constructor(
+        ledger: QuotaLedger,
+        pricing: TokenPricing,
+        maximumInputTokens: Long
+    ) : this(
+        InMemoryProviderQuotaReservationStore(ledger),
+        ledger.budget,
+        pricing,
+        maximumInputTokens,
+        ledger.dayKey
+    )
+
+    internal suspend fun reserve(
+        request: ProviderRequest,
+        providerId: String,
+        modelId: String,
+        attempt: Int
+    ): ProviderQuotaReservation? {
+        require(providerId.isNotBlank() && modelId.isNotBlank() && attempt > 0)
+        val maximumOutputTokens = request.maxTokens.toLong()
+        val maximumTotalTokens = Math.addExact(maximumInputTokens, maximumOutputTokens)
+        val maximumSpend = ProviderCostEstimator.estimate(maximumInputTokens, maximumOutputTokens, pricing)
+        val reservation = ProviderQuotaReservation(
+            reservationId = "${request.requestId}:${providerId}:${attempt}",
+            requestId = request.requestId,
+            providerId = providerId,
+            modelId = modelId,
+            dayKey = dayKey,
+            attempt = attempt,
+            reservedTokens = maximumTotalTokens,
+            reservedSpendMicros = maximumSpend,
+            createdAtMillis = clockMillis().coerceAtLeast(0)
+        )
+        return if (store.reserve(reservation, budget)) reservation else null
+    }
+
+    internal suspend fun settle(
+        reservation: ProviderQuotaReservation,
         actualInputTokens: Int,
-        actualOutputTokens: Int
-    ): QuotaLedger.Settlement {
+        actualOutputTokens: Int,
+        nowMillis: Long
+    ): ProviderQuotaSettlement {
         val actualTotal = Math.addExact(actualInputTokens.toLong(), actualOutputTokens.toLong())
         val actualSpend = ProviderCostEstimator.estimate(
             actualInputTokens.toLong(), actualOutputTokens.toLong(), pricing
         )
-        return ledger.settle(reservation, actualTotal, actualSpend)
+        return store.settle(
+            reservation.reservationId, actualTotal, actualSpend,
+            nowMillis.coerceAtLeast(0), budget
+        )
     }
 }
 
 sealed interface ProviderExecutionResult {
-    data class Success(
-        val providerId: String,
-        val response: ProviderResponse,
-        val attempts: Int
-    ) : ProviderExecutionResult
-
+    data class Success(val providerId: String, val response: ProviderResponse, val attempts: Int) : ProviderExecutionResult
     data class Failure(
         val cause: Throwable,
         val attemptedProviderIds: List<String> = emptyList(),
@@ -166,12 +201,8 @@ sealed interface ProviderExecutionResult {
     ) : ProviderExecutionResult
 }
 
-class ProviderTimeoutException(
-    providerId: String,
-    timeoutMillis: Long,
-    cause: Throwable
-) : Exception("Provider $providerId timed out after $timeoutMillis ms", cause)
-
+class ProviderTimeoutException(providerId: String, timeoutMillis: Long, cause: Throwable) :
+    Exception("Provider $providerId timed out after $timeoutMillis ms", cause)
 class ProviderUnavailableException(message: String) : Exception(message)
 class ProviderQuotaExceededException(providerId: String) :
     Exception("Provider $providerId daily quota reservation was rejected")
@@ -179,3 +210,5 @@ class ProviderQuotaConfigurationMissingException(providerId: String) :
     Exception("Provider $providerId has no explicit quota policy")
 class ProviderUsageUnavailableException(providerId: String) :
     Exception("Provider $providerId returned no complete token usage; reservation retained")
+class ProviderQuotaSettlementException(providerId: String, cause: Throwable? = null) :
+    Exception("Provider $providerId response was received but quota settlement failed; no retry was attempted", cause)
