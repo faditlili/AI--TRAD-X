@@ -12,6 +12,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout SHA-256 Git repository
         env:
@@ -49,6 +50,7 @@ jobs:
       - name: Run Android Lint
         run: gradle --no-daemon :app:lintDebug
       - name: Run encrypted Room migration instrumentation tests
+        timeout-minutes: 25
         uses: reactivecircus/android-emulator-runner@v2
         env:
           # The runner disables KVM acceleration; newer emulator builds require
