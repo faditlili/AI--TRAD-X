@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -20,6 +21,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import android.os.PowerManager
+import com.aitradx.app.AiTradXApplication
+import com.aitradx.app.device.AndroidDeviceMonitor
+import com.aitradx.model.GgufModelMemoryEstimator
+import com.aitradx.model.ModelArtifact
+import com.aitradx.model.ModelRuntimePhase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.aitradx.app.data.model.ModelLibraryEntry
 import com.aitradx.app.data.model.ModelLibraryRepository
 import com.aitradx.app.ui.components.AIAdvisoryCard
@@ -31,6 +40,11 @@ import kotlinx.coroutines.launch
 fun AiStudioScreen() {
     val context = LocalContext.current
     val repository = remember(context) { ModelLibraryRepository(context) }
+    val application = context.applicationContext as AiTradXApplication
+    val runtime = remember(application) { application.modelRuntime }
+    val runtimeState by runtime.state.collectAsState()
+    val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
+    val powerManager = remember(context) { context.getSystemService(PowerManager::class.java) }
     val scope = rememberCoroutineScope()
     var models by remember { mutableStateOf<List<ModelLibraryEntry>>(emptyList()) }
     var status by remember { mutableStateOf("Choose a GGUF file to verify and import it into private app storage.") }
@@ -63,8 +77,8 @@ fun AiStudioScreen() {
         Text("AI Studio", style = MaterialTheme.typography.headlineLarge)
         ModelStatusCard(
             if (verifiedCount > 0) "$verifiedCount structurally verified GGUF model(s)" else "No verified model",
-            "Inference unavailable",
-            "Verified import only · no native backend",
+            runtimeState.phase.name,
+            runtimeState.activeModelId?.let { "Loaded model · $it" } ?: "Native backend idle · import does not imply readiness",
             Modifier.fillMaxWidth()
         )
         AIAdvisoryCard(
@@ -78,17 +92,68 @@ fun AiStudioScreen() {
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (importing) "Importing…" else "Import GGUF model") }
         Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (runtimeState.phase == ModelRuntimePhase.READY || runtimeState.phase == ModelRuntimePhase.GENERATING) {
+            Button(onClick = {
+                scope.launch {
+                    importing = true
+                    status = "Releasing native model resources…"
+                    try {
+                        withContext(Dispatchers.IO) { runtime.unload() }
+                        status = "Model unloaded; native runtime is idle."
+                    } catch (failure: Exception) {
+                        status = failure.message ?: "Model unload failed"
+                    } finally { importing = false }
+                }
+            }, enabled = !importing && runtimeState.phase == ModelRuntimePhase.READY, modifier = Modifier.fillMaxWidth()) {
+                Text("Unload active model")
+            }
+        }
         Text("Private model library", style = MaterialTheme.typography.titleMedium)
         if (models.isEmpty()) {
             Text("No models imported. Select a local GGUF file to begin.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            models.forEach { model -> ModelLibraryCard(model) }
+            models.forEach { model ->
+                ModelLibraryCard(
+                    model = model,
+                    active = runtimeState.activeModelId == model.sha256 && runtimeState.phase in setOf(ModelRuntimePhase.READY, ModelRuntimePhase.GENERATING),
+                    enabled = !importing && model.integrityVerified && runtimeState.phase !in setOf(ModelRuntimePhase.LOADING, ModelRuntimePhase.UNLOADING, ModelRuntimePhase.GENERATING),
+                    onLoad = {
+                        scope.launch {
+                            importing = true
+                            status = "Checking device memory, thermal and power budgets before native load…"
+                            try {
+                                val estimate = withContext(Dispatchers.IO) {
+                                    GgufModelMemoryEstimator.estimate(java.io.File(model.localPath))
+                                        ?: error("This GGUF file lacks trusted architecture dimensions for a safe memory estimate")
+                                    val snapshot = deviceMonitor.capture()
+                                    runtime.load(
+                                        ModelArtifact(
+                                            id = model.sha256,
+                                            displayName = model.displayName,
+                                            format = model.format,
+                                            localPath = model.localPath,
+                                            sizeBytes = model.sizeBytes,
+                                            sha256 = model.sha256
+                                        ),
+                                        estimate,
+                                        snapshot,
+                                        powerManager.isPowerSaveMode
+                                    )
+                                }
+                                status = "Native inference model loaded and runtime reports READY."
+                            } catch (failure: Exception) {
+                                status = failure.message ?: "Model load rejected"
+                            } finally { importing = false }
+                        }
+                    }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ModelLibraryCard(model: ModelLibraryEntry) {
+private fun ModelLibraryCard(model: ModelLibraryEntry, active: Boolean, enabled: Boolean, onLoad: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(model.displayName, style = MaterialTheme.typography.titleMedium)
@@ -99,6 +164,9 @@ private fun ModelLibraryCard(model: ModelLibraryEntry) {
                 color = if (model.integrityVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
             )
             Text("SHA-256: " + model.sha256, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onLoad, enabled = enabled && !active, modifier = Modifier.fillMaxWidth()) {
+                Text(if (active) "Loaded · READY" else "Load into native runtime")
+            }
         }
     }
 }
