@@ -1,6 +1,5 @@
 package com.aitradx.app.ui.screens
 
-import android.content.Context
 import android.os.PowerManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,6 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.aitradx.app.device.AndroidDeviceMonitor
 import com.aitradx.app.ui.components.DeviceHealthCard
 import com.aitradx.app.ui.components.MetricCard
@@ -34,14 +36,18 @@ private const val DEVICE_REFRESH_INTERVAL_MILLIS = 15_000L
 @Composable
 fun DashboardScreen() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
     val deviceSnapshot by produceState<DeviceSnapshot?>(
         initialValue = null,
-        key1 = deviceMonitor
+        key1 = deviceMonitor,
+        key2 = lifecycleOwner
     ) {
-        while (true) {
-            value = runCatching { deviceMonitor.capture() }.getOrNull()
-            delay(DEVICE_REFRESH_INTERVAL_MILLIS)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = runCatching { deviceMonitor.capture() }.getOrNull()
+                delay(DEVICE_REFRESH_INTERVAL_MILLIS)
+            }
         }
     }
 
