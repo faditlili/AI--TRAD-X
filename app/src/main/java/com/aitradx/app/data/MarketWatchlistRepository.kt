@@ -68,7 +68,7 @@ class MarketWatchlistRepository(
         val histories = results
             .filter { it.riskHistory.size >= MINIMUM_RISK_OBSERVATIONS + 1 }
             .associate { it.symbol to it.riskHistory }
-        val risk = if (histories.size >= MINIMUM_BREADTH_COVERAGE) {
+        val risk = if (histories.size >= MarketWatchlistSnapshot.MINIMUM_BREADTH_COVERAGE) {
             runCatching {
                 CrossAssetRiskAnalytics.calculate(
                     priceHistory = histories,
