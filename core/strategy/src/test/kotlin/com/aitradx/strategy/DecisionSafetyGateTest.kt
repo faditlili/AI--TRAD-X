@@ -186,3 +186,39 @@ class DecisionSafetyGateTest {
         assertNull(result.risk)
     }
 }
+
+    @Test fun weightedConsensusIsRecomputedFromTheActualVotes() {
+        val weightedVotes = listOf(
+            vote("strategy-a", confidence = 0.9),
+            vote("strategy-b", confidence = 0.0)
+        )
+        val result = gate().evaluate(
+            signal().copy(
+                agreementScore = 0.81,
+                votes = weightedVotes,
+                voteWeights = mapOf("strategy-a" to 9.0, "strategy-b" to 1.0)
+            ),
+            book(), riskRequest(), 10_000L
+        )
+        assertTrue(result.approved)
+        assertEquals(Direction.LONG_BIAS, result.direction)
+    }
+
+    @Test fun forgedWeightedConsensusScoreIsRejected() {
+        val weightedVotes = listOf(
+            vote("strategy-a", confidence = 0.9),
+            vote("strategy-b", confidence = 0.0)
+        )
+        val result = gate().evaluate(
+            signal().copy(
+                agreementScore = 0.9,
+                votes = weightedVotes,
+                voteWeights = mapOf("strategy-a" to 9.0, "strategy-b" to 1.0)
+            ),
+            book(), riskRequest(), 10_000L
+        )
+        assertFalse(result.approved)
+        assertNull(result.risk)
+    }
+
+}
