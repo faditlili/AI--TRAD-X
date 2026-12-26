@@ -99,7 +99,9 @@ fun AiStudioScreen() {
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (importing) "Importing…" else "Import GGUF model") }
         Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (runtimeState.phase == ModelRuntimePhase.READY || runtimeState.phase == ModelRuntimePhase.GENERATING) {
+        val canUnloadActiveModel = runtimeState.activeModelId != null &&
+            runtimeState.phase in setOf(ModelRuntimePhase.READY, ModelRuntimePhase.FAILED)
+        if (canUnloadActiveModel) {
             Button(onClick = {
                 scope.launch {
                     importing = true
@@ -111,8 +113,8 @@ fun AiStudioScreen() {
                         status = failure.message ?: "Model unload failed"
                     } finally { importing = false }
                 }
-            }, enabled = !importing && runtimeState.phase == ModelRuntimePhase.READY, modifier = Modifier.fillMaxWidth()) {
-                Text("Unload active model")
+            }, enabled = !importing, modifier = Modifier.fillMaxWidth()) {
+                Text(if (runtimeState.phase == ModelRuntimePhase.FAILED) "Unload model after runtime fault" else "Unload active model")
             }
         }
         Text("Private model library", style = MaterialTheme.typography.titleMedium)
@@ -122,8 +124,11 @@ fun AiStudioScreen() {
             models.forEach { model ->
                 ModelLibraryCard(
                     model = model,
-                    active = runtimeState.activeModelId == model.sha256 && runtimeState.phase in setOf(ModelRuntimePhase.READY, ModelRuntimePhase.GENERATING),
-                    enabled = !importing && model.integrityVerified && runtimeState.phase !in setOf(ModelRuntimePhase.LOADING, ModelRuntimePhase.UNLOADING, ModelRuntimePhase.GENERATING),
+                    active = runtimeState.activeModelId == model.sha256 &&
+                        runtimeState.phase in setOf(ModelRuntimePhase.READY, ModelRuntimePhase.GENERATING, ModelRuntimePhase.FAILED),
+                    enabled = !importing && model.integrityVerified &&
+                        runtimeState.phase !in setOf(ModelRuntimePhase.LOADING, ModelRuntimePhase.UNLOADING, ModelRuntimePhase.GENERATING) &&
+                        !(runtimeState.phase == ModelRuntimePhase.FAILED && runtimeState.activeModelId != null),
                     onLoad = {
                         scope.launch {
                             importing = true
@@ -172,7 +177,7 @@ private fun ModelLibraryCard(model: ModelLibraryEntry, active: Boolean, enabled:
             )
             Text("SHA-256: " + model.sha256, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = onLoad, enabled = enabled && !active, modifier = Modifier.fillMaxWidth()) {
-                Text(if (active) "Loaded · READY" else "Load into native runtime")
+                Text(if (active) "Loaded · active runtime" else "Load into native runtime")
             }
         }
     }
