@@ -13,13 +13,14 @@ private class FakeBackend : ModelBackend {
     override val format = ModelFormat.GGUF
     var loaded = false
     var failLoad = false
+    var failOnLoadCall: Int? = null
     var loadCalls = 0
     var lastLoadedArtifact: ModelArtifact? = null
     override fun load(artifact: ModelArtifact, memoryBudgetBytes: Long) {
         loadCalls++
         lastLoadedArtifact = artifact
         loaded = true
-        if (failLoad) error("native initialization failed")
+        if (failLoad || loadCalls == failOnLoadCall) error("native initialization failed")
     }
     override fun generate(prompt: String, maxTokens: Int) = "ok"
     override fun unload() { loaded = false }
@@ -105,6 +106,27 @@ class ModelRuntimeTest {
             assertFailsWith<IllegalStateException> { runtime.load(artifact, 1_000) }
             assertFalse(backend.loaded)
             assertFailsWith<IllegalStateException> { runtime.generate("hello", 2) }
+        }
+    }
+
+
+    @Test
+    fun restoresPreviousModelWhenReplacementFailsToLoad() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend()
+            val runtime = ModelRuntime(mapOf(ModelFormat.GGUF to backend), VerifiedFileArtifactStager(cache))
+            val budget = artifact.sizeBytes + 100
+            runtime.load(artifact, budget)
+            backend.failOnLoadCall = 2
+
+            assertFailsWith<IllegalStateException> {
+                runtime.load(artifact.copy(id = "replacement", displayName = "Replacement"), budget)
+            }
+
+            assertEquals("ok", runtime.generate("still available", 8))
+            assertTrue(backend.loaded)
+            assertEquals(artifact.id, backend.lastLoadedArtifact?.id)
+            assertEquals(3, backend.loadCalls)
         }
     }
 

@@ -194,6 +194,22 @@ class ProviderExecutionCoordinatorTest {
         assertEquals(1, calls)
     }
 
+
+    @Test
+    fun reservationIdentityIncludesModelWhenRequestAndProviderAreTheSame(): Unit = runBlocking {
+        val budget = QuotaBudget(3, 1_000, 1_000)
+        val store = InMemoryProviderQuotaReservationStore(QuotaLedger(budget, "test-day"))
+        val policy = ProviderQuotaPolicy(store, budget, TokenPricing(1, 1), 10, "test-day")
+
+        val first = policy.reserve(request, "p1", "model-a", 1)
+        val second = policy.reserve(request, "p1", "model-b", 1)
+
+        check(first != null && second != null)
+        kotlin.test.assertNotEquals(first.reservationId, second.reservationId)
+        assertEquals("model-a", first.modelId)
+        assertEquals("model-b", second.modelId)
+    }
+
     private fun policies(vararg ids: String): Map<String, ProviderQuotaPolicy> =
         ids.associateWith {
             ProviderQuotaPolicy(

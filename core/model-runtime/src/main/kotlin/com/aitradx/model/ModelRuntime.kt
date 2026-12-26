@@ -5,6 +5,7 @@ class ModelRuntime(
     private val artifactStager: VerifiedFileArtifactStager
 ) {
     private var active: ModelArtifact? = null
+    private var activeBudgetBytes: Long? = null
 
     init {
         require(backends.all { (format, backend) -> format == backend.format }) {
@@ -23,17 +24,42 @@ class ModelRuntime(
         if (active == staged) return
 
         val previous = active
-        active = null
-        previous?.let { backends.getValue(it.format).unload() }
+        val previousBudget = activeBudgetBytes
+        val previousBackend = previous?.let { backends.getValue(it.format) }
+        if (previous != null) {
+            try {
+                previousBackend!!.unload()
+            } catch (failure: Throwable) {
+                // The old backend may be partially torn down; never expose it as active.
+                active = null
+                activeBudgetBytes = null
+                throw failure
+            }
+            active = null
+            activeBudgetBytes = null
+        }
 
         val backend = backends.getValue(staged.format)
         try {
             backend.load(staged, budgetBytes)
             active = staged
+            activeBudgetBytes = budgetBytes
         } catch (failure: Throwable) {
-            // Native backends may allocate partially before failing; best-effort cleanup is mandatory.
-            runCatching { backend.unload() }
-            active = null
+            // Native backends may allocate partially before failing; clean up before rollback.
+            runCatching { backend.unload() }.onFailure(failure::addSuppressed)
+            if (previous != null && previousBudget != null && previousBackend != null) {
+                runCatching { previousBackend.load(previous, previousBudget) }
+                    .onSuccess {
+                        active = previous
+                        activeBudgetBytes = previousBudget
+                    }
+                    .onFailure { restoreFailure ->
+                        failure.addSuppressed(restoreFailure)
+                        runCatching { previousBackend.unload() }.onFailure(failure::addSuppressed)
+                        active = null
+                        activeBudgetBytes = null
+                    }
+            }
             throw failure
         }
     }
@@ -52,6 +78,7 @@ class ModelRuntime(
             backends.getValue(artifact.format).unload()
         } finally {
             active = null
+            activeBudgetBytes = null
         }
     }
 }
