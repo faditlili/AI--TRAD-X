@@ -1,5 +1,7 @@
 package com.aitradx.app.ui.screens
 
+import android.content.Context
+import android.os.PowerManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,17 +13,38 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aitradx.app.device.AndroidDeviceMonitor
 import com.aitradx.app.ui.components.DeviceHealthCard
 import com.aitradx.app.ui.components.MetricCard
 import com.aitradx.app.ui.components.ProVitalIndicatorsCard
 import com.aitradx.app.ui.components.RiskStatusCard
 import com.aitradx.app.ui.components.SectionHeader
+import com.aitradx.device.DeviceSnapshot
+import kotlinx.coroutines.delay
+
+private const val DEVICE_REFRESH_INTERVAL_MILLIS = 15_000L
 
 @Composable
 fun DashboardScreen() {
+    val context = LocalContext.current
+    val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
+    val deviceSnapshot by produceState<DeviceSnapshot?>(
+        initialValue = null,
+        key1 = deviceMonitor
+    ) {
+        while (true) {
+            value = runCatching { deviceMonitor.capture() }.getOrNull()
+            delay(DEVICE_REFRESH_INTERVAL_MILLIS)
+        }
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -48,16 +71,66 @@ fun DashboardScreen() {
 
         SectionHeader("System overview")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricCard("Market feeds", "Offline", "No provider connected", Modifier.weight(1f))
-            MetricCard("Local models", "0 loaded", "GGUF / MLC", Modifier.weight(1f))
+            MetricCard("Market feeds", "Unverified", "No live feed snapshot", Modifier.weight(1f))
+            MetricCard("Local models", "Not reported", "Runtime state not connected", Modifier.weight(1f))
         }
 
         SectionHeader("Device status")
         DeviceHealthCard(
-            memory = "Awaiting snapshot",
-            thermal = "Not sampled",
-            network = "Not connected",
+            memory = deviceSnapshot?.memorySummary() ?: "Awaiting snapshot",
+            thermal = deviceSnapshot?.thermalSummary() ?: "Unavailable",
+            network = deviceSnapshot?.networkSummary() ?: "Unavailable",
+            battery = deviceSnapshot?.batterySummary() ?: "Unavailable",
             modifier = Modifier.fillMaxWidth()
         )
     }
 }
+
+private fun DeviceSnapshot.memorySummary(): String {
+    val available = availableMemoryBytes ?: return "Unavailable"
+    val total = totalMemoryBytes
+    return if (total == null) {
+        "${available.toMegabytes()} MB available"
+    } else {
+        "${available.toMegabytes()} / ${total.toMegabytes()} MB available"
+    }
+}
+
+private fun DeviceSnapshot.thermalSummary(): String {
+    val status = thermalStatus ?: return "Unsupported"
+    return when (status) {
+        PowerManager.THERMAL_STATUS_NONE -> "Normal"
+        PowerManager.THERMAL_STATUS_LIGHT -> "Light"
+        PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
+        PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
+        PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
+        PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency"
+        PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown"
+        else -> "Unknown ($status)"
+    }
+}
+
+private fun DeviceSnapshot.networkSummary(): String {
+    if (networkTransport.isEmpty()) return "Offline"
+    val transports = networkTransport.sortedBy { it.name }.joinToString(" + ") {
+        when (it) {
+            com.aitradx.device.NetworkTransport.WIFI -> "Wi-Fi"
+            com.aitradx.device.NetworkTransport.CELLULAR -> "Mobile"
+            com.aitradx.device.NetworkTransport.ETHERNET -> "Ethernet"
+            com.aitradx.device.NetworkTransport.VPN -> "VPN"
+            com.aitradx.device.NetworkTransport.OTHER -> "Other"
+        }
+    }
+    return if (validatedInternet) "$transports · Internet verified" else "$transports · Not validated"
+}
+
+private fun DeviceSnapshot.batterySummary(): String {
+    val percentage = batteryPercent?.let { "$it%" } ?: return "Unavailable"
+    return when (isCharging) {
+        true -> "$percentage · Charging"
+        false -> "$percentage · Not charging"
+        null -> percentage
+    }
+}
+
+private fun Long.toMegabytes(): Long = this / (1024L * 1024L)
