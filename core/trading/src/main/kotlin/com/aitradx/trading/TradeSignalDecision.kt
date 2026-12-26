@@ -1,5 +1,7 @@
 package com.aitradx.trading
 
+import com.aitradx.risk.RiskGate
+import com.aitradx.risk.RiskRequest
 import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.strategy.Direction
 import com.aitradx.strategy.MarketIntelligenceSnapshot
@@ -57,6 +59,30 @@ class TradeSignalDecisionEngine(
             reasons = (snapshot.reasons + snapshot.confluence.votes.flatMap { it.reasons }).distinct()
         )
         return decide(evaluation, snapshot.asOfMillis, nowMillis)
+    }
+
+    /**
+     * Full advisory-to-risk gate. A BUY/SELL bias is downgraded to HOLD unless
+     * the separately configured risk policy authorizes the proposed exposure.
+     * This still does not create, persist or submit an order.
+     */
+    fun decide(
+        snapshot: MarketIntelligenceSnapshot,
+        riskGate: RiskGate,
+        riskRequest: RiskRequest,
+        nowMillis: Long
+    ): TradeSignalDecision {
+        val marketDecision = decide(snapshot, nowMillis)
+        if (marketDecision.action == TradeAction.HOLD) return marketDecision
+        val riskDecision = riskGate.evaluate(riskRequest)
+        return if (riskDecision.allowed) {
+            marketDecision.copy(reasons = (marketDecision.reasons + "risk policy passed").distinct())
+        } else {
+            marketDecision.copy(
+                action = TradeAction.HOLD,
+                reasons = (marketDecision.reasons + riskDecision.reasons + "risk gate blocked paper intent").distinct()
+            )
+        }
     }
 
     fun decide(

@@ -1,6 +1,9 @@
 package com.aitradx.trading
 
 import com.aitradx.market.Candle
+import com.aitradx.risk.RiskGate
+import com.aitradx.risk.RiskPolicy
+import com.aitradx.risk.RiskRequest
 import com.aitradx.market.StaleDataPolicy
 import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.strategy.Direction
@@ -61,5 +64,32 @@ class TradeSignalDecisionTest {
         val snapshot = MarketIntelligenceEngine().analyze(emptyList(), now, now)
         assertEquals(AnalysisDataStatus.EMPTY, snapshot.status)
         assertEquals(TradeAction.HOLD, TradeSignalDecisionEngine().decide(snapshot, now).action)
+    }
+    private fun actionableSnapshot(): com.aitradx.strategy.MarketIntelligenceSnapshot {
+        val now = 100_000L
+        return com.aitradx.strategy.MarketIntelligenceSnapshot(
+            symbol = "BTCUSDT", interval = "1m", asOfMillis = now, receivedAtMillis = now,
+            candleCount = 100, status = AnalysisDataStatus.READY, indicators = emptyList(),
+            macdLine = null, macdSignal = null, macdHistogram = null,
+            bollingerLower = null, bollingerMiddle = null, bollingerUpper = null,
+            regime = com.aitradx.quant.MarketRegimeResult(
+                com.aitradx.quant.MarketRegime.TRENDING_UP, 30.0, 1.0, 110.0, 100.0, emptyList()
+            ),
+            confluence = com.aitradx.strategy.ConfluenceResult(
+                "BTCUSDT", Direction.LONG_BIAS, 0.9, com.aitradx.strategy.MarketRegime.TREND_UP,
+                listOf(evaluation(Direction.LONG_BIAS)), emptyList()
+            ),
+            reasons = emptyList()
+        )
+    }
+
+    @Test fun riskGateMustAuthorizeMarketIntent() {
+        val snapshot = actionableSnapshot()
+        val request = RiskRequest(10_000.0, 50.0, 0.0, 0.0)
+        val engine = TradeSignalDecisionEngine()
+        val disabled = engine.decide(snapshot, RiskGate(RiskPolicy(enabled = false)), request, 100_001L)
+        assertEquals(TradeAction.HOLD, disabled.action)
+        val allowed = engine.decide(snapshot, RiskGate(RiskPolicy(enabled = true)), request, 100_001L)
+        assertEquals(TradeAction.BUY, allowed.action)
     }
 }
