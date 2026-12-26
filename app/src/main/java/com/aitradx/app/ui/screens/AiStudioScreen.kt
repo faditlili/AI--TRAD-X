@@ -129,8 +129,8 @@ fun AiStudioScreen() {
                             importing = true
                             status = "Checking device memory, thermal and power budgets before native load…"
                             try {
-                                val estimate = withContext(Dispatchers.IO) {
-                                    GgufModelMemoryEstimator.estimate(java.io.File(model.localPath))
+                                withContext(Dispatchers.IO) {
+                                    val estimate = GgufModelMemoryEstimator.estimate(java.io.File(model.localPath))
                                         ?: error("This GGUF file lacks trusted architecture dimensions for a safe memory estimate")
                                     val snapshot = deviceMonitor.capture()
                                     runtime.load(
