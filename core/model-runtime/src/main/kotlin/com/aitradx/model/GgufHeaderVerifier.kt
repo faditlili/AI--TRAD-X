@@ -14,7 +14,15 @@ data class GgufInspection(
     val metadataCount: Long,
     val alignment: Long,
     val tensorDataOffset: Long,
-    val fileSize: Long
+    val fileSize: Long,
+    val architecture: String? = null,
+    val layerCount: Long? = null,
+    val embeddingLength: Long? = null,
+    val attentionHeadCount: Long? = null,
+    val keyValueHeadCount: Long? = null,
+    val contextLength: Long? = null,
+    val keyLength: Long? = null,
+    val valueLength: Long? = null
 )
 
 object GgufHeaderVerifier {
@@ -59,16 +67,34 @@ object GgufHeaderVerifier {
                 var alignment = 32L
                 val metadataStart = input.filePointer
                 val metadataKeys = HashSet<String>()
+                var architecture: String? = null
+                val numericMetadata = HashMap<String, Long>()
+                var keyLength: Long? = null
+                var valueLength: Long? = null
                 repeat(metadataCount.toInt()) {
                     val key = readString(input, fileSize, 4096L)
                     require(key.isNotBlank() && metadataKeys.add(key)) { "empty or duplicate GGUF metadata key" }
                     val type = readU32(input)
-                    if (key == "general.alignment") {
-                        require(type == 4L) { "GGUF alignment must be UINT32" }
-                        alignment = readU32(input)
-                        require(alignment in 1..MAX_ALIGNMENT && alignment and (alignment - 1) == 0L)
-                    } else {
-                        skipValue(input, type, fileSize, 0)
+                    when {
+                        key == "general.alignment" -> {
+                            require(type == 4L) { "GGUF alignment must be UINT32" }
+                            alignment = readU32(input)
+                            require(alignment in 1..MAX_ALIGNMENT && alignment and (alignment - 1) == 0L)
+                        }
+                        key == "general.architecture" -> {
+                            require(type == 8L) { "GGUF architecture must be a string" }
+                            architecture = readString(input, fileSize, 256L)
+                            require(!architecture.isNullOrBlank())
+                        }
+                        key.endsWith(".block_count") || key.endsWith(".embedding_length") ||
+                            key.endsWith(".attention.head_count") || key.endsWith(".attention.head_count_kv") ||
+                            key.endsWith(".context_length") ->
+                            numericMetadata[key] = readPositiveIntegerMetadata(input, type, fileSize)
+                        key.endsWith(".attention.key_length") ->
+                            keyLength = readPositiveIntegerMetadata(input, type, fileSize)
+                        key.endsWith(".attention.value_length") ->
+                            valueLength = readPositiveIntegerMetadata(input, type, fileSize)
+                        else -> skipValue(input, type, fileSize, 0)
                     }
                     require(input.filePointer - metadataStart <= MAX_METADATA_SECTION_BYTES) {
                         "GGUF metadata section exceeds validation budget"
@@ -113,7 +139,18 @@ object GgufHeaderVerifier {
                     }
                     previousEnd = range.end
                 }
-                GgufInspection(version, tensorCount, metadataCount, alignment, dataOffset, fileSize)
+                val arch = architecture
+                GgufInspection(
+                    version, tensorCount, metadataCount, alignment, dataOffset, fileSize,
+                    architecture = arch,
+                    layerCount = arch?.let { numericMetadata["$it.block_count"] },
+                    embeddingLength = arch?.let { numericMetadata["$it.embedding_length"] },
+                    attentionHeadCount = arch?.let { numericMetadata["$it.attention.head_count"] },
+                    keyValueHeadCount = arch?.let { numericMetadata["$it.attention.head_count_kv"] },
+                    contextLength = arch?.let { numericMetadata["$it.context_length"] },
+                    keyLength = keyLength,
+                    valueLength = valueLength
+                )
             }
         } catch (_: Exception) {
             null
@@ -142,6 +179,25 @@ object GgufHeaderVerifier {
             }
             else -> error("unknown GGUF metadata value type: $type")
         }
+    }
+
+    private fun readPositiveIntegerMetadata(input: RandomAccessFile, type: Long, fileSize: Long): Long {
+        val value = when (type) {
+            0L -> input.readUnsignedByte().toLong()
+            1L -> input.readByte().toLong()
+            2L -> java.lang.Short.reverseBytes(input.readShort()).toLong() and 0xffffL
+            3L -> java.lang.Short.reverseBytes(input.readShort()).toLong()
+            4L -> readU32(input)
+            5L -> Integer.reverseBytes(input.readInt()).toLong()
+            10L -> readU64(input)
+            11L -> java.lang.Long.reverseBytes(input.readLong())
+            else -> {
+                skipValue(input, type, fileSize, 0)
+                error("GGUF model dimension metadata must be an integer")
+            }
+        }
+        require(value > 0L) { "GGUF model dimensions must be positive" }
+        return value
     }
 
     private fun readString(input: RandomAccessFile, fileSize: Long, maxBytes: Long): String {
