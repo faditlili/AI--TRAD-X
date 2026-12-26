@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.aitradx.app.AiTradXApplication
 import com.aitradx.app.data.MarketWatchlistRepository
@@ -53,11 +54,7 @@ fun DashboardScreen() {
         MarketWatchlistRepository(context.applicationContext as AiTradXApplication)
     }
     val modelRuntime = remember(context) { (context.applicationContext as AiTradXApplication).modelRuntime }
-    val modelRuntimeState by produceState(initialValue = modelRuntime.state.value, key1 = modelRuntime, key2 = lifecycleOwner) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            modelRuntime.state.collect { value = it }
-        }
-    }
+    val modelRuntimeState by modelRuntime.state.collectAsStateWithLifecycle()
     val deviceSnapshot by produceState<DeviceSnapshot?>(
         initialValue = null, key1 = deviceMonitor, key2 = lifecycleOwner
     ) {
@@ -230,7 +227,6 @@ fun DashboardScreen() {
                 primaryMarket?.let { it.status.name } ?: "No verified snapshot",
                 Modifier.weight(1f)
             )
-            MetricCard("Local models", "Not reported", "Runtime state not connected", Modifier.weight(1f))
         }
 
         SectionHeader("Device status")
