@@ -46,8 +46,8 @@ class ExactRiskGate(private val policy: ExactRiskPolicy) {
         if (request.portfolioRiskPct.add(tradeRiskPct) > policy.maxPortfolioRiskPct) {
             return ExactRiskDecision(false, listOf("portfolio limit exceeded"), tradeRiskPct)
         }
-        if (request.dailyLossPct >= policy.maxDailyLossPct) {
-            return ExactRiskDecision(false, listOf("daily loss limit reached"), tradeRiskPct)
+        if (request.dailyLossPct.add(tradeRiskPct) >= policy.maxDailyLossPct) {
+            return ExactRiskDecision(false, listOf("daily loss limit reached after proposed trade"), tradeRiskPct)
         }
         return ExactRiskDecision(true, emptyList(), tradeRiskPct)
     }
