@@ -22,7 +22,7 @@ class ProviderExecutionCoordinator(
         health: List<ProviderHealth>,
         breakers: Map<String, CircuitBreaker>,
         repeatSafe: Boolean = false,
-        nowMillis: () -> Long = { System.nanoTime() / 1_000_000L }
+        nowMillis: () -> Long = { System.currentTimeMillis() }
     ): ProviderExecutionResult {
         require(configs.map { it.id }.distinct().size == configs.size) { "Duplicate provider configuration" }
         require(adapters.map { it.providerId }.distinct().size == adapters.size) { "Duplicate provider adapter" }
@@ -46,6 +46,7 @@ class ProviderExecutionCoordinator(
                     lastFailure ?: ProviderUnavailableException("No healthy eligible provider")
                 )
 
+            if (attempted.isNotEmpty()) fallbacksUsed++
             val breaker = breakers[selected.id]
             if (breaker != null && !breaker.allowRequest(nowMillis())) {
                 attempted += selected.id
@@ -61,7 +62,7 @@ class ProviderExecutionCoordinator(
                         adapter.complete(request)
                     }
                     breaker?.recordSuccess()
-                    return ProviderExecutionResult.Success(selected.id, response, attempts - (attempts - attempt))
+                    return ProviderExecutionResult.Success(selected.id, response, attempt)
                 } catch (timeout: TimeoutCancellationException) {
                     breaker?.recordFailure(nowMillis())
                     lastFailure = ProviderTimeoutException(selected.id, selected.timeoutMillis, timeout)
@@ -77,7 +78,6 @@ class ProviderExecutionCoordinator(
 
                 delay(retryPolicy.delayForAttempt(attempt))
             }
-            if (attempted.size < maxProviders) fallbacksUsed++
         }
 
         return ProviderExecutionResult.Failure(

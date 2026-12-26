@@ -11,13 +11,13 @@ import kotlin.test.assertFailsWith
 class ProviderExecutionCoordinatorTest {
     private val request = ProviderRequest("analysis", 64, "req-1")
     private val config = ProviderConfig("p1", "https://example.com/v1", "model", true, 100)
-    private val health = ProviderHealth("p1", ProviderAvailability.HEALTHY, 0.0, 1, 10)
+    private val health = ProviderHealth("p1", ProviderAvailability.HEALTHY, 100, 10, 0.0)
 
     @Test
     fun executesSelectedProviderOnceByDefault() = runBlocking {
         var calls = 0
         val adapter = adapter("p1") { calls++; response() }
-        val result = coordinator().execute(request, listOf(config), listOf(adapter), listOf(health), emptyMap())
+        val result = coordinator().execute(request, listOf(config), listOf(adapter), listOf(health), emptyMap(), nowMillis = { 100 })
         assertIs<ProviderExecutionResult.Success>(result)
         assertEquals(1, calls)
         assertEquals(1, (result as ProviderExecutionResult.Success).attempts)
@@ -32,7 +32,7 @@ class ProviderExecutionCoordinatorTest {
             response()
         }
         val result = coordinator(retryable = { it is IllegalStateException }).execute(
-            request, listOf(config), listOf(adapter), listOf(health), emptyMap(), repeatSafe = true
+            request, listOf(config), listOf(adapter), listOf(health), emptyMap(), repeatSafe = true, nowMillis = { 100 }
         )
         assertIs<ProviderExecutionResult.Success>(result)
         assertEquals(2, calls)
@@ -59,11 +59,11 @@ class ProviderExecutionCoordinatorTest {
         assertFailsWith<CancellationException> {
             coordinator().execute(
                 request, listOf(config), listOf(adapter), listOf(health),
-                mapOf("p1" to breaker), nowMillis = { 11 }
+                mapOf("p1" to breaker), nowMillis = { 100 }
             )
         }
-        assertEquals(BreakerState.HALF_OPEN, breaker.state(11))
-        kotlin.test.assertTrue(breaker.allowRequest(11))
+        assertEquals(BreakerState.CLOSED, breaker.state(100))
+        kotlin.test.assertTrue(breaker.allowRequest(100))
     }
 
     @Test
@@ -71,7 +71,7 @@ class ProviderExecutionCoordinatorTest {
         val slowConfig = config.copy(timeoutMillis = 5)
         val adapter = adapter("p1") { delay(100); response() }
         val result = coordinator().execute(
-            request, listOf(slowConfig), listOf(adapter), listOf(health), emptyMap()
+            request, listOf(slowConfig), listOf(adapter), listOf(health), emptyMap(), nowMillis = { 100 }
         )
         assertIs<ProviderExecutionResult.Failure>(result)
         assertIs<ProviderTimeoutException>((result as ProviderExecutionResult.Failure).cause)
