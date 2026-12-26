@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class ProviderExecutionCoordinatorTest {
     private val request = ProviderRequest("analysis", 64, "req-1")
@@ -21,6 +22,53 @@ class ProviderExecutionCoordinatorTest {
         assertIs<ProviderExecutionResult.Success>(result)
         assertEquals(1, calls)
         assertEquals(1, (result as ProviderExecutionResult.Success).attempts)
+    }
+
+    @Test
+    fun reservesQuotaBeforeDispatchAndSettlesActualUsage() = runBlocking {
+        val ledger = QuotaLedger(QuotaBudget(2, 100, 10_000), "day")
+        var calls = 0
+        val adapter = adapter("p1") { calls++; ProviderResponse("ok", 10, 5, 1) }
+        val policy = ProviderQuotaPolicy(ledger, TokenPricing(100, 200), 20)
+        val result = coordinator().execute(
+            request, listOf(config), listOf(adapter), listOf(health), emptyMap(),
+            nowMillis = { 100 }, quotaPolicies = mapOf("p1" to policy)
+        )
+        assertIs<ProviderExecutionResult.Success>(result)
+        assertEquals(1, calls)
+        assertEquals(1, ledger.snapshot().committedRequests)
+        assertEquals(15, ledger.snapshot().committedTokens)
+        assertEquals(2, ledger.snapshot().committedSpendMicros)
+        assertEquals(0, ledger.snapshot().pendingRequests)
+    }
+
+    @Test
+    fun rejectsQuotaBeforeCallingProvider() = runBlocking {
+        val ledger = QuotaLedger(QuotaBudget(0, 0, 0), "day")
+        var calls = 0
+        val adapter = adapter("p1") { calls++; response() }
+        val result = coordinator().execute(
+            request, listOf(config), listOf(adapter), listOf(health), emptyMap(),
+            nowMillis = { 100 },
+            quotaPolicies = mapOf("p1" to ProviderQuotaPolicy(ledger, TokenPricing(1, 1), 20))
+        )
+        assertIs<ProviderExecutionResult.Failure>(result)
+        assertIs<ProviderQuotaExceededException>((result as ProviderExecutionResult.Failure).cause)
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun retainsReservationWhenProviderUsageIsUnknown() = runBlocking {
+        val ledger = QuotaLedger(QuotaBudget(2, 100, 10_000), "day")
+        val adapter = adapter("p1") { ProviderResponse("ok", null, null, 1) }
+        val result = coordinator().execute(
+            request, listOf(config), listOf(adapter), listOf(health), emptyMap(),
+            nowMillis = { 100 },
+            quotaPolicies = mapOf("p1" to ProviderQuotaPolicy(ledger, TokenPricing(1, 1), 20))
+        )
+        assertIs<ProviderExecutionResult.Success>(result)
+        assertEquals(1, ledger.snapshot().pendingRequests)
+        assertEquals(84, ledger.snapshot().reservedTokens)
     }
 
     @Test

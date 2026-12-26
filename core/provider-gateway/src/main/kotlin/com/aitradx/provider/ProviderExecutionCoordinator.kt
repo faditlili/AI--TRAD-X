@@ -22,11 +22,13 @@ class ProviderExecutionCoordinator(
         health: List<ProviderHealth>,
         breakers: Map<String, CircuitBreaker>,
         repeatSafe: Boolean = false,
-        nowMillis: () -> Long = { System.currentTimeMillis() }
+        nowMillis: () -> Long = { System.currentTimeMillis() },
+        quotaPolicies: Map<String, ProviderQuotaPolicy> = emptyMap()
     ): ProviderExecutionResult {
         require(configs.map { it.id }.distinct().size == configs.size) { "Duplicate provider configuration" }
         require(adapters.map { it.providerId }.distinct().size == adapters.size) { "Duplicate provider adapter" }
         require(breakers.keys.all { id -> configs.any { it.id == id } }) { "Unknown circuit breaker provider" }
+        require(quotaPolicies.keys.all { id -> configs.any { it.id == id } }) { "Unknown quota policy provider" }
 
         val adapterById = adapters.associateBy { it.providerId }
         val eligibleConfigs = configs.filter { it.enabled && adapterById.containsKey(it.id) }
@@ -54,6 +56,16 @@ class ProviderExecutionCoordinator(
                 attempted += selected.id
                 continue
             }
+
+            val quotaPolicy = quotaPolicies[selected.id]
+            val reservation = if (quotaPolicy != null) {
+                quotaPolicy.reserve(request) ?: return ProviderExecutionResult.Failure(
+                    ProviderQuotaExceededException(selected.id),
+                    attempted.toList(),
+                    fallbacksUsed
+                )
+            } else null
+
             attempted += selected.id
             val adapter = adapterById.getValue(selected.id)
             val attempts = if (repeatSafe) retryPolicy.maxAttempts else 1
@@ -62,6 +74,11 @@ class ProviderExecutionCoordinator(
                 try {
                     val response = withTimeout(selected.timeoutMillis) {
                         adapter.complete(request)
+                    }
+                    if (reservation != null && quotaPolicy != null &&
+                        response.inputTokens != null && response.outputTokens != null
+                    ) {
+                        quotaPolicy.settle(reservation, response.inputTokens, response.outputTokens)
                     }
                     breaker?.recordSuccess()
                     return ProviderExecutionResult.Success(selected.id, response, attempt)
@@ -80,6 +97,7 @@ class ProviderExecutionCoordinator(
 
                 delay(retryPolicy.delayForAttempt(attempt))
             }
+            // An ambiguous failure deliberately retains its reservation for reconciliation.
         }
 
         return ProviderExecutionResult.Failure(
@@ -87,6 +105,35 @@ class ProviderExecutionCoordinator(
             attempted.toList(),
             fallbacksUsed
         )
+    }
+}
+
+data class ProviderQuotaPolicy(
+    val ledger: QuotaLedger,
+    val pricing: TokenPricing,
+    val maximumInputTokens: Long
+) {
+    init { require(maximumInputTokens >= 0) }
+
+    internal fun reserve(request: ProviderRequest): QuotaLedger.Reservation? {
+        val maximumOutputTokens = request.maxTokens.toLong()
+        val maximumTotalTokens = Math.addExact(maximumInputTokens, maximumOutputTokens)
+        val maximumSpend = ProviderCostEstimator.estimate(
+            maximumInputTokens, maximumOutputTokens, pricing
+        )
+        return ledger.reserve(request.requestId, maximumTotalTokens, maximumSpend)
+    }
+
+    internal fun settle(
+        reservation: QuotaLedger.Reservation,
+        actualInputTokens: Int,
+        actualOutputTokens: Int
+    ): QuotaLedger.Settlement {
+        val actualTotal = Math.addExact(actualInputTokens.toLong(), actualOutputTokens.toLong())
+        val actualSpend = ProviderCostEstimator.estimate(
+            actualInputTokens.toLong(), actualOutputTokens.toLong(), pricing
+        )
+        return ledger.settle(reservation, actualTotal, actualSpend)
     }
 }
 
@@ -111,3 +158,5 @@ class ProviderTimeoutException(
 ) : Exception("Provider $providerId timed out after $timeoutMillis ms", cause)
 
 class ProviderUnavailableException(message: String) : Exception(message)
+class ProviderQuotaExceededException(providerId: String) :
+    Exception("Provider $providerId daily quota reservation was rejected")
