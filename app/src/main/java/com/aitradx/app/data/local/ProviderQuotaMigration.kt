@@ -27,8 +27,8 @@ internal object ProviderQuotaMigration {
             """.trimIndent())
             connection.execSQL("""
                 CREATE UNIQUE INDEX IF NOT EXISTS
-                index_provider_quota_reservations_providerId_dayKey_requestId_attempt
-                ON provider_quota_reservations(providerId, dayKey, requestId, attempt)
+                index_provider_quota_reservations_providerId_modelId_dayKey_requestId_attempt
+                ON provider_quota_reservations(providerId, modelId, dayKey, requestId, attempt)
             """.trimIndent())
             connection.execSQL("""
                 CREATE INDEX IF NOT EXISTS
