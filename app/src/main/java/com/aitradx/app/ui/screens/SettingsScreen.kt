@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aitradx.app.AiTradXApplication
+import com.aitradx.app.security.DatabaseKeyVault
 import com.aitradx.app.device.AndroidConnectivityObserver
 import com.aitradx.app.device.AndroidDeviceMonitor
 import com.aitradx.app.device.NetworkStateListener
@@ -28,12 +30,27 @@ import com.aitradx.app.service.MarketStreamForegroundService
 import com.aitradx.device.DeviceSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 import com.aitradx.app.ui.components.DeviceHealthCard
 import com.aitradx.app.ui.components.SecurityStatusCard
 
 @Composable
 fun SettingsScreen() {
     val context = LocalContext.current
+    val app = remember(context) { context.applicationContext as AiTradXApplication }
+    val vaultHardwareBacked by produceState<Boolean?>(initialValue = null, key1 = app) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                app.database().get(30, TimeUnit.SECONDS)
+                DatabaseKeyVault(app).isWrappingKeyHardwareBacked()
+            }.getOrNull()
+        }
+    }
+    val vaultState = when (vaultHardwareBacked) {
+        true -> "Hardware-backed Android Keystore"
+        false -> "Software-backed Android Keystore"
+        null -> "Keystore backing not verified"
+    }
     val deviceMonitor = remember(context) { AndroidDeviceMonitor(context) }
     val snapshot by produceState<DeviceSnapshot?>(initialValue = null, key1 = deviceMonitor) {
         value = withContext(Dispatchers.IO) {
@@ -74,8 +91,8 @@ fun SettingsScreen() {
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineLarge)
         SecurityStatusCard(
-            "Not verified",
-            "Not enforced by the database key",
+            vaultState,
+            "App-entry PIN/biometric lock is not enforced",
             Modifier.fillMaxWidth()
         )
         Text("Background market feed", style = MaterialTheme.typography.titleLarge)
