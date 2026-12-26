@@ -88,11 +88,15 @@ class BinanceMarketStreamController(
     }
 
     suspend fun stop() {
-        val job = synchronized(this) {
-            activeSession?.close()
+        val (session, job) = synchronized(this) {
+            val currentSession = activeSession
             activeSession = null
-            ownerJob.also { ownerJob = null }
+            val currentJob = ownerJob
+            ownerJob = null
+            currentSession to currentJob
         }
+        // A socket-close failure must never prevent coroutine cancellation and owner cleanup.
+        runCatching { session?.close() }
         withContext(NonCancellable) {
             job?.cancelAndJoin()
             mutableHealth.value = MarketStreamHealth(phase = MarketStreamPhase.OFFLINE)
