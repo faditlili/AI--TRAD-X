@@ -28,6 +28,9 @@ class BinanceRestClient(
         .build(),
     private val nowMillis: () -> Long = { fetchBinanceServerTime(client) }
 ) {
+    /** Exchange-synchronized wall clock for freshness and candle-bound calculations. */
+    fun serverTimeMillis(): Long = nowMillis()
+
     fun klines(
         symbol: MarketSymbol,
         interval: CandleInterval,
