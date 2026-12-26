@@ -1,8 +1,6 @@
 package com.aitradx.model
 
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.nio.file.Files
 import java.security.MessageDigest
 import kotlin.test.Test
@@ -13,12 +11,10 @@ import kotlin.test.assertTrue
 
 class VerifiedFileArtifactStagerTest {
     @Test
-    fun stagesValidGgufAndReusesTheContentAddressedEntry() = withFixture { source, cache, artifact ->
+    fun stagesValidGgufAndReusesTheContentAddressedEntry() = withFixture { _, cache, artifact ->
         val stager = VerifiedFileArtifactStager(cache)
-
         val first = stager.stage(artifact)
-        val second = stager.stage(artifact.copy(localPath = source.absolutePath))
-
+        val second = stager.stage(artifact)
         assertEquals(first.localPath, second.localPath)
         assertEquals(artifact.sha256 + ".gguf", File(first.localPath).name)
         assertTrue(ModelArtifactVerifier.verify(File(first.localPath), artifact.sha256))
@@ -29,42 +25,34 @@ class VerifiedFileArtifactStagerTest {
 
     @Test
     fun rejectsIncorrectExpectedDigestWithoutLeavingStagedFiles() = withFixture { _, cache, artifact ->
-        val wrongDigest = "0".repeat(64)
         assertFailsWith<IllegalArgumentException> {
-            VerifiedFileArtifactStager(cache).stage(artifact.copy(sha256 = wrongDigest))
+            VerifiedFileArtifactStager(cache).stage(artifact.copy(sha256 = "0".repeat(64)))
         }
         assertEquals(0, cache.listFiles()?.size ?: 0)
     }
 
     @Test
-    fun rejectsMalformedFixedHeaderWithoutLeavingStagedFiles() = withFixture { source, cache, artifact ->
+    fun rejectsMalformedContainerWithoutLeavingStagedFiles() = withFixture { source, cache, artifact ->
         source.writeBytes("not-a-gguf-container".toByteArray())
         val malformed = artifact.copy(sizeBytes = source.length(), sha256 = sha256(source))
-
-        assertFailsWith<IllegalArgumentException> {
-            VerifiedFileArtifactStager(cache).stage(malformed)
-        }
+        assertFailsWith<IllegalArgumentException> { VerifiedFileArtifactStager(cache).stage(malformed) }
         assertEquals(0, cache.listFiles()?.size ?: 0)
     }
 
     @Test
     fun rejectsTamperedContentAddressedCacheEntry() = withFixture { _, cache, artifact ->
-        val stager = VerifiedFileArtifactStager(cache)
-        val staged = stager.stage(artifact)
-        staged.let { File(it.localPath).setWritable(true, true) }
+        val staged = VerifiedFileArtifactStager(cache).stage(artifact)
+        File(staged.localPath).setWritable(true, true)
         File(staged.localPath).writeBytes("tampered".toByteArray())
-
-        assertFailsWith<IllegalArgumentException> { stager.stage(artifact) }
+        assertFailsWith<IllegalArgumentException> { VerifiedFileArtifactStager(cache).stage(artifact) }
     }
 
     @Test
     fun removesTemporaryPartFileAfterFailedCopyValidation() = withFixture { source, cache, artifact ->
-        source.writeBytes(validGguf().also { it[it.lastIndex] = 1 })
+        GgufTestFixture.write(source)
+        source.writeBytes(source.readBytes().also { it[it.lastIndex] = 1 })
         val changed = artifact.copy(sizeBytes = source.length())
-
-        assertFailsWith<IllegalArgumentException> {
-            VerifiedFileArtifactStager(cache).stage(changed)
-        }
+        assertFailsWith<IllegalArgumentException> { VerifiedFileArtifactStager(cache).stage(changed) }
         assertTrue(cache.listFiles().orEmpty().none { it.name.endsWith(".part") })
     }
 
@@ -72,7 +60,7 @@ class VerifiedFileArtifactStagerTest {
         val source = File.createTempFile("aitradx-stager-source", ".gguf")
         val cache = Files.createTempDirectory("aitradx-stager-cache").toFile()
         try {
-            source.writeBytes(validGguf())
+            GgufTestFixture.write(source)
             val artifact = ModelArtifact(
                 id = "stager-fixture",
                 displayName = "Stager fixture",
@@ -88,17 +76,7 @@ class VerifiedFileArtifactStagerTest {
         }
     }
 
-    private fun validGguf(): ByteArray =
-        ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
-            .put("GGUF".toByteArray(Charsets.US_ASCII))
-            .putInt(3)
-            .putLong(1)
-            .putLong(1)
-            .putLong(0)
-            .array()
-
     private fun sha256(file: File): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(file.readBytes())
+        MessageDigest.getInstance("SHA-256").digest(file.readBytes())
             .joinToString("") { "%02x".format(it) }
 }

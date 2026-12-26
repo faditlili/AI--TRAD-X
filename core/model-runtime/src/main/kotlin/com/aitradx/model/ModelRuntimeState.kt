@@ -2,7 +2,7 @@ package com.aitradx.model
 
 enum class ModelRuntimePhase { IDLE, LOADING, READY, GENERATING, UNLOADING, FAILED }
 
-/** Observable, truthful runtime telemetry; import alone never means READY. */
+/** Observable runtime telemetry. Importing an artifact never means the model is READY. */
 data class ModelRuntimeState(
     val activeModelId: String?,
     val allocatedBytes: Long,
@@ -13,8 +13,14 @@ data class ModelRuntimeState(
 ) {
     init {
         require(allocatedBytes >= 0)
+        require(updatedAtMillis >= 0)
         require(!inferenceInProgress || activeModelId != null)
-        require(phase != ModelRuntimePhase.GENERATING || inferenceInProgress)
-        require(phase != ModelRuntimePhase.IDLE || activeModelId == null)
+        require(!inferenceInProgress || phase == ModelRuntimePhase.GENERATING)
+        require(phase != ModelRuntimePhase.GENERATING || (activeModelId != null && inferenceInProgress))
+        require(phase != ModelRuntimePhase.READY || activeModelId != null)
+        require(phase != ModelRuntimePhase.UNLOADING || activeModelId != null)
+        require(phase != ModelRuntimePhase.IDLE ||
+            (activeModelId == null && allocatedBytes == 0L && !inferenceInProgress))
+        require(phase != ModelRuntimePhase.FAILED || lastErrorCode != null)
     }
 }

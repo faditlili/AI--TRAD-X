@@ -44,11 +44,11 @@ fun AiStudioScreen() {
         if (uri != null) {
             scope.launch {
                 importing = true
-                status = "Copying and verifying model integrity…"
+                status = "Copying, hashing and validating GGUF metadata and tensor ranges…"
                 try {
                     repository.importGguf(uri)
                     models = repository.list()
-                    status = "Import complete. Header and SHA-256 verified; inference backend is not installed."
+                    status = "Import verified: GGUF structure and SHA-256. Native inference is not installed."
                 } catch (failure: Exception) {
                     status = failure.message ?: "Model import failed"
                 } finally {
@@ -62,14 +62,14 @@ fun AiStudioScreen() {
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("AI Studio", style = MaterialTheme.typography.headlineLarge)
         ModelStatusCard(
-            if (verifiedCount > 0) "$verifiedCount verified GGUF model(s)" else "No verified model",
+            if (verifiedCount > 0) "$verifiedCount structurally verified GGUF model(s)" else "No verified model",
             "Inference unavailable",
-            "GGUF import only",
+            "Verified import only · no native backend",
             Modifier.fillMaxWidth()
         )
         AIAdvisoryCard(
             "Local model inference is not connected yet.",
-            "Import verifies the GGUF fixed header and SHA-256 only. It does not parse tensor metadata or run a model. No AI output can authorize an order.",
+            "Import validates bounded GGUF metadata, tensor descriptors, supported tensor types, offsets, payload bounds and SHA-256. It does not load or execute a model. No imported model is marked READY and no AI output can authorize an order.",
             Modifier.fillMaxWidth()
         )
         Button(
@@ -92,7 +92,7 @@ private fun ModelLibraryCard(model: ModelLibraryEntry) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(model.displayName, style = MaterialTheme.typography.titleMedium)
-            val integrity = if (model.integrityVerified) "SHA-256 verified" else "Integrity check failed"
+            val integrity = if (model.integrityVerified) "Structure + SHA-256 verified" else "Integrity check failed"
             Text(
                 model.format.name + " · " + (model.sizeBytes / (1024 * 1024)) + " MiB · " + integrity,
                 style = MaterialTheme.typography.bodySmall,

@@ -17,9 +17,7 @@ class ModelRuntime(
 ) {
     private var active: ModelArtifact? = null
     private var activeBudgetBytes: Long? = null
-    private val mutableState = MutableStateFlow(
-        ModelRuntimeState(null, 0L, false, null)
-    )
+    private val mutableState = MutableStateFlow(ModelRuntimeState(null, 0L, false, null))
     val state: StateFlow<ModelRuntimeState> = mutableState.asStateFlow()
 
     init {
@@ -42,29 +40,46 @@ class ModelRuntime(
         )
     }
 
-    /** Compatibility path; Android production callers should use DeviceSnapshot. */
+    /** Compatibility path for tests and controlled callers; Android must use device telemetry. */
     @Synchronized
     fun load(artifact: ModelArtifact, estimate: ModelMemoryEstimate?, availableMemoryBytes: Long, allowGpu: Boolean) {
-        val decision = memoryArbiter.decide(availableMemoryBytes, estimate, allowGpu)
-        loadAfterDecision(artifact, decision)
+        val beforeAttempt = mutableState.value
+        try {
+            val decision = memoryArbiter.decide(availableMemoryBytes, estimate, allowGpu)
+            loadAfterDecision(artifact, decision)
+        } catch (failure: Throwable) {
+            if (mutableState.value === beforeAttempt) publishRejectedLoad(failure)
+            throw failure
+        }
     }
 
-    /** Device-aware load path. Missing telemetry fails closed. */
+    /** Device-aware load path. Missing or unsafe telemetry fails closed and is observable. */
     @Synchronized
     fun load(artifact: ModelArtifact, estimate: ModelMemoryEstimate?, snapshot: DeviceSnapshot, powerSaveMode: Boolean) {
-        val available = snapshot.availableMemoryBytes
-            ?: throw IllegalArgumentException("available device memory telemetry unavailable")
-        val thermal = snapshot.thermalStatus
-            ?: throw IllegalArgumentException("device thermal telemetry unavailable")
-        require(schedulingPolicy.mayStart(snapshot, powerSaveMode)) {
-            "device scheduling policy blocks model load"
+        val beforeAttempt = mutableState.value
+        try {
+            val available = snapshot.availableMemoryBytes
+                ?: throw IllegalArgumentException("available device memory telemetry unavailable")
+            val thermal = snapshot.thermalStatus
+                ?: throw IllegalArgumentException("device thermal telemetry unavailable")
+            require(schedulingPolicy.mayStart(snapshot, powerSaveMode)) {
+                "device scheduling policy blocks model load"
+            }
+            val power = PowerBudget(snapshot.batteryPercent, snapshot.isCharging, powerSaveMode)
+            require(power.allowHeavyInference()) { "power policy blocks heavy inference" }
+            val budget = RuntimeBudget.conservative(available, thermal)
+            require(!budget.pauseBackgroundInference) { "thermal policy pauses background inference" }
+            val decision = memoryArbiter.decideWithinBudget(budget.maxModelMemoryBytes, estimate, budget.allowGpu)
+            loadAfterDecision(artifact, decision)
+        } catch (failure: Throwable) {
+            if (mutableState.value === beforeAttempt) publishRejectedLoad(failure)
+            throw failure
         }
-        val power = PowerBudget(snapshot.batteryPercent, snapshot.isCharging, powerSaveMode)
-        require(power.allowHeavyInference()) { "power policy blocks heavy inference" }
-        val budget = RuntimeBudget.conservative(available, thermal)
-        require(!budget.pauseBackgroundInference) { "thermal policy pauses background inference" }
-        val decision = memoryArbiter.decideWithinBudget(budget.maxModelMemoryBytes, estimate, budget.allowGpu)
-        loadAfterDecision(artifact, decision)
+    }
+
+    /** Keep an already active model READY if a replacement request is rejected. */
+    private fun publishRejectedLoad(failure: Throwable) {
+        publish(if (active == null) ModelRuntimePhase.FAILED else ModelRuntimePhase.READY, failure)
     }
 
     private fun loadAfterDecision(artifact: ModelArtifact, decision: ModelLoadDecision) {
@@ -120,7 +135,9 @@ class ModelRuntime(
                 throw failure
             }
         } catch (failure: Throwable) {
-            if (mutableState.value.phase != ModelRuntimePhase.FAILED) publish(ModelRuntimePhase.FAILED, failure)
+            if (mutableState.value.lastErrorCode == null) {
+                publish(if (active == null) ModelRuntimePhase.FAILED else ModelRuntimePhase.READY, failure)
+            }
             throw failure
         }
     }

@@ -2,8 +2,6 @@ package com.aitradx.model
 
 import java.io.File
 import java.security.MessageDigest
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,6 +33,21 @@ class ModelRuntimeTest {
     private fun estimate() = ModelMemoryEstimate(32, 1, 1, 1, 1, 2)
     private fun runtime(backend: FakeBackend, cache: File) =
         ModelRuntime(mapOf(ModelFormat.GGUF to backend), VerifiedFileArtifactStager(cache), ModelMemoryArbiter(0))
+
+    @Test fun rejectsContradictoryRuntimeTelemetryStates() {
+        assertFailsWith<IllegalArgumentException> {
+            ModelRuntimeState(null, 0L, false, null, ModelRuntimePhase.READY)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ModelRuntimeState(null, 0L, true, null, ModelRuntimePhase.GENERATING)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ModelRuntimeState(null, 0L, false, null, ModelRuntimePhase.FAILED)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ModelRuntimeState(null, 1L, false, null, ModelRuntimePhase.IDLE)
+        }
+    }
 
     @Test fun loadsGeneratesAndUnloadsVerifiedStagedArtifact() {
         withArtifact { artifact, cache ->
@@ -100,6 +113,22 @@ class ModelRuntimeTest {
         }
     }
 
+    @Test fun failedReplacementVerificationKeepsPreviousModelReady() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend()
+            val runtime = runtime(backend, cache)
+            runtime.load(artifact, estimate(), 1_000, false)
+            val invalidReplacement = artifact.copy(id = "replacement", sha256 = "b".repeat(64))
+            assertFailsWith<IllegalArgumentException> {
+                runtime.load(invalidReplacement, estimate(), 1_000, false)
+            }
+            assertEquals(ModelRuntimePhase.READY, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+            assertEquals("IllegalArgumentException", runtime.state.value.lastErrorCode)
+            assertEquals("ok", runtime.generate("previous model remains usable", 4))
+        }
+    }
+
     @Test fun rejectsFormatsWithoutDedicatedVerifiedParsers() {
         val source = File.createTempFile("aitradx-unverified-model", ".bin")
         val cache = Files.createTempDirectory("aitradx-unverified-cache").toFile()
@@ -124,7 +153,10 @@ class ModelRuntimeTest {
             val backend = FakeBackend()
             val runtime = runtime(backend, cache)
             assertFailsWith<IllegalArgumentException> { runtime.load(artifact, null, 1_000, false) }
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
+            assertEquals("IllegalArgumentException", runtime.state.value.lastErrorCode)
             assertFailsWith<IllegalArgumentException> { runtime.load(artifact, estimate(), 35, false) }
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
             assertEquals(0, backend.loadCalls)
         }
     }
@@ -172,9 +204,7 @@ class ModelRuntimeTest {
         val file = File.createTempFile("aitradx-model", ".gguf")
         val cache = Files.createTempDirectory("aitradx-cache").toFile()
         try {
-            file.writeBytes(ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
-                .put("GGUF".toByteArray(Charsets.US_ASCII)).putInt(3)
-                .putLong(1).putLong(1).putLong(0).array())
+            GgufTestFixture.write(file)
             val digest = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
                 .joinToString("") { "%02x".format(it) }
             block(ModelArtifact("m", "Model", ModelFormat.GGUF, file.absolutePath, file.length(), digest), cache)

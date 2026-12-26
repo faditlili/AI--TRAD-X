@@ -1,61 +1,92 @@
 package com.aitradx.model
 
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class GgufHeaderVerifierTest {
-    private fun header(
-        magic: String = "GGUF",
-        version: Int = 3,
-        tensors: Long = 32,
-        metadata: Long = 12
-    ): ByteArray = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
-        .put(magic.toByteArray(Charsets.US_ASCII))
-        .putInt(version)
-        .putLong(tensors)
-        .putLong(metadata)
-        .array()
-
-    private fun withFile(bytes: ByteArray, block: (File) -> Unit) {
+    private fun withFile(block: (File) -> Unit) {
         val file = File.createTempFile("aitradx-gguf", ".gguf")
-        try {
-            file.writeBytes(bytes)
-            block(file)
-        } finally {
-            file.delete()
+        try { block(file) } finally { file.delete() }
+    }
+
+    @Test fun acceptsStructurallyValidV3AndV2Files() {
+        withFile { file ->
+            GgufTestFixture.write(file)
+            val inspection = GgufHeaderVerifier.inspect(file)
+            assertNotNull(inspection)
+            assertEquals(3, inspection.version)
+            assertEquals(1L, inspection.tensorCount)
+            assertEquals(1L, inspection.metadataCount)
+            assertEquals(32L, inspection.alignment)
+            assertEquals(96L, inspection.tensorDataOffset)
+        }
+        withFile { file ->
+            GgufTestFixture.write(file, version = 2)
+            assertTrue(GgufHeaderVerifier.verify(file))
         }
     }
 
-    @Test fun acceptsSupportedV3Header() = withFile(header()) {
-        assertTrue(GgufHeaderVerifier.verify(it))
+    @Test fun rejectsWrongMagicAndUnsupportedVersion() {
+        withFile { file ->
+            GgufTestFixture.write(file, magic = "GGML")
+            assertFalse(GgufHeaderVerifier.verify(file))
+        }
+        withFile { file ->
+            GgufTestFixture.write(file, version = 4)
+            assertFalse(GgufHeaderVerifier.verify(file))
+        }
     }
 
-    @Test fun acceptsSupportedV2Header() = withFile(header(version = 2)) {
-        assertTrue(GgufHeaderVerifier.verify(it))
+    @Test fun rejectsEmptyTensorAndMetadataTables() {
+        withFile { file ->
+            GgufTestFixture.write(file, tensorCount = 0)
+            assertFalse(GgufHeaderVerifier.verify(file))
+        }
+        withFile { file ->
+            GgufTestFixture.write(file, metadataCount = 0)
+            assertFalse(GgufHeaderVerifier.verify(file))
+        }
     }
 
-    @Test fun rejectsWrongMagic() = withFile(header(magic = "GGML")) {
-        assertFalse(GgufHeaderVerifier.verify(it))
+    @Test fun rejectsTruncatedHeaderAndTensorPayload() {
+        withFile { file ->
+            GgufTestFixture.write(file)
+            file.writeBytes(file.readBytes().copyOf(23))
+            assertFalse(GgufHeaderVerifier.verify(file))
+        }
+        withFile { file ->
+            GgufTestFixture.write(file)
+            file.writeBytes(file.readBytes().copyOf(150))
+            assertFalse(GgufHeaderVerifier.verify(file))
+        }
     }
 
-    @Test fun rejectsUnsupportedVersion() = withFile(header(version = 4)) {
-        assertFalse(GgufHeaderVerifier.verify(it))
+    @Test fun rejectsInvalidAlignmentAndUnsupportedTensorTypes() {
+        withFile { file ->
+            GgufTestFixture.write(file, alignment = 3)
+            assertFalse(GgufHeaderVerifier.verify(file))
+        }
+        withFile { file ->
+            GgufTestFixture.write(file, tensorType = 999)
+            assertFalse(GgufHeaderVerifier.verify(file))
+        }
     }
 
-    @Test fun rejectsEmptyOrNegativeTensorCount() {
-        withFile(header(tensors = 0)) { assertFalse(GgufHeaderVerifier.verify(it)) }
-        withFile(header(tensors = -1)) { assertFalse(GgufHeaderVerifier.verify(it)) }
+    @Test fun rejectsOverlappingTensorPayloads() {
+        withFile { file ->
+            GgufTestFixture.write(file, tensorCount = 2, tensorOffsets = listOf(0L, 0L))
+            assertFalse(GgufHeaderVerifier.verify(file))
+        }
     }
 
-    @Test fun rejectsExcessiveMetadataCount() = withFile(header(metadata = 1_000_001)) {
-        assertFalse(GgufHeaderVerifier.verify(it))
-    }
-
-    @Test fun rejectsTruncatedHeader() = withFile(header().copyOf(23)) {
-        assertFalse(GgufHeaderVerifier.verify(it))
+    @Test fun rejectsExcessiveMetadataCountWithoutUnboundedAllocation() {
+        withFile { file ->
+            GgufTestFixture.write(file, metadataCount = 100_001)
+            assertFalse(GgufHeaderVerifier.verify(file))
+        }
     }
 }
