@@ -75,6 +75,10 @@ internal class LlamatikModelBackend(
     @Synchronized
     override fun unload() {
         if (!loaded) return
-        try { inference.shutdown() } finally { loaded = false }
+        // Keep ownership while native cleanup is failing. ModelRuntime retains the same model
+        // identity in FAILED state and must be able to retry this exact backend shutdown.
+        // Clear the flag only after the native bridge confirms cleanup returned normally.
+        inference.shutdown()
+        loaded = false
     }
 }
