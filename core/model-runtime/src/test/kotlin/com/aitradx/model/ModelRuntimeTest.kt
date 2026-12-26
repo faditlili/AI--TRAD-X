@@ -2,6 +2,8 @@ package com.aitradx.model
 
 import java.io.File
 import java.security.MessageDigest
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -141,7 +143,15 @@ class ModelRuntimeTest {
         val file = File.createTempFile("aitradx-model", ".gguf")
         val cache = Files.createTempDirectory("aitradx-cache").toFile()
         try {
-            file.writeBytes("verified-model-fixture".toByteArray())
+            file.writeBytes(
+                ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
+                    .put("GGUF".toByteArray(Charsets.US_ASCII))
+                    .putInt(3)
+                    .putLong(1)
+                    .putLong(1)
+                    .putLong(0)
+                    .array()
+            )
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
             block(ModelArtifact("m", "Model", ModelFormat.GGUF, file.absolutePath, file.length(), digest), cache)
