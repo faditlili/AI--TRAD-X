@@ -1,0 +1,95 @@
+package com.aitradx.provider
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertFailsWith
+
+class ProviderExecutionCoordinatorTest {
+    private val request = ProviderRequest("analysis", 64, "req-1")
+    private val config = ProviderConfig("p1", "https://example.com/v1", "model", true, 100)
+    private val health = ProviderHealth("p1", ProviderAvailability.HEALTHY, 0.0, 1, 10)
+
+    @Test
+    fun executesSelectedProviderOnceByDefault() = runBlocking {
+        var calls = 0
+        val adapter = adapter("p1") { calls++; response() }
+        val result = coordinator().execute(request, listOf(config), listOf(adapter), listOf(health), emptyMap())
+        assertIs<ProviderExecutionResult.Success>(result)
+        assertEquals(1, calls)
+        assertEquals(1, (result as ProviderExecutionResult.Success).attempts)
+    }
+
+    @Test
+    fun retriesOnlyWhenCallerDeclaresRepeatSafeAndFailureIsRetryable() = runBlocking {
+        var calls = 0
+        val adapter = adapter("p1") {
+            calls++
+            if (calls == 1) throw IllegalStateException("temporary")
+            response()
+        }
+        val result = coordinator(retryable = { it is IllegalStateException }).execute(
+            request, listOf(config), listOf(adapter), listOf(health), emptyMap(), repeatSafe = true
+        )
+        assertIs<ProviderExecutionResult.Success>(result)
+        assertEquals(2, calls)
+        assertEquals(2, (result as ProviderExecutionResult.Success).attempts)
+    }
+
+    @Test
+    fun doesNotRetryPermanentFailure() = runBlocking {
+        var calls = 0
+        val adapter = adapter("p1") { calls++; throw IllegalArgumentException("invalid request") }
+        val result = coordinator(retryable = { it is IllegalStateException }).execute(
+            request, listOf(config), listOf(adapter), listOf(health), emptyMap(), repeatSafe = true
+        )
+        assertIs<ProviderExecutionResult.Failure>(result)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun propagatesCallerCancellationAndReleasesHalfOpenProbe() = runBlocking {
+        val breaker = CircuitBreaker(1, 10)
+        breaker.recordFailure(0)
+        breaker.allowRequest(10)
+        val adapter = adapter("p1") { throw CancellationException("caller cancelled") }
+        assertFailsWith<CancellationException> {
+            coordinator().execute(
+                request, listOf(config), listOf(adapter), listOf(health),
+                mapOf("p1" to breaker), nowMillis = { 11 }
+            )
+        }
+        assertEquals(BreakerState.HALF_OPEN, breaker.state(11))
+        kotlin.test.assertTrue(breaker.allowRequest(11))
+    }
+
+    @Test
+    fun timeoutIsReportedAsProviderFailure() = runBlocking {
+        val slowConfig = config.copy(timeoutMillis = 5)
+        val adapter = adapter("p1") { delay(100); response() }
+        val result = coordinator().execute(
+            request, listOf(slowConfig), listOf(adapter), listOf(health), emptyMap()
+        )
+        assertIs<ProviderExecutionResult.Failure>(result)
+        assertIs<ProviderTimeoutException>((result as ProviderExecutionResult.Failure).cause)
+    }
+
+    private fun coordinator(retryable: (Throwable) -> Boolean = { false }) =
+        ProviderExecutionCoordinator(
+            ProviderRouter(ProviderSelectionPolicy(allowRemote = true)),
+            RetryPolicy(maxAttempts = 3, initialDelayMillis = 1, maxDelayMillis = 2),
+            ProviderFallbackPolicy(),
+            retryable
+        )
+
+    private fun adapter(id: String, action: suspend () -> ProviderResponse) =
+        object : ProviderAdapter {
+            override val providerId = id
+            override suspend fun complete(request: ProviderRequest) = action()
+        }
+
+    private fun response() = ProviderResponse("ok", 1, 1, 1)
+}

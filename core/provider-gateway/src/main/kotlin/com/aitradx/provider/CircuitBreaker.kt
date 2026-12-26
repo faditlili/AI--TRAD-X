@@ -40,10 +40,15 @@ class CircuitBreaker(
         probeInFlight = false
     }
 
+    /** Releases a half-open probe after caller cancellation without treating it as provider failure. */
+    @Synchronized
+    fun recordNeutral() {
+        probeInFlight = false
+    }
+
     @Synchronized
     fun recordFailure(now: Long) {
         if (probeInFlight) {
-            // A failed half-open probe must reopen the circuit for a full cooldown.
             failures = failureThreshold
             openedAt = now
             probeInFlight = false
