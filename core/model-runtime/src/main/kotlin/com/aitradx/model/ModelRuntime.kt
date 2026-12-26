@@ -24,8 +24,9 @@ class ModelRuntime(private val backends: Map<ModelFormat, ModelBackend>) {
         require(file.length() == artifact.sizeBytes) { "model artifact size mismatch" }
         require(ModelArtifactVerifier.verify(file, artifact.sha256)) { "model artifact checksum mismatch" }
 
-        active?.let { previous -> backends.getValue(previous.format).unload() }
+        val previous = active
         active = null
+        previous?.let { backends.getValue(it.format).unload() }
 
         try {
             backend.load(artifact, budgetBytes)
