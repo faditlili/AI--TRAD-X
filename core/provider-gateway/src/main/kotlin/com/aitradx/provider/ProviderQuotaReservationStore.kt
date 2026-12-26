@@ -1,5 +1,8 @@
 package com.aitradx.provider
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
 /** Minimal durable reservation record shared by the provider engine and storage adapters. */
 data class ProviderQuotaReservation(
     val reservationId: String,
@@ -55,7 +58,7 @@ class InMemoryProviderQuotaReservationStore(
             reservation.reservationId,
             reservation.reservedTokens,
             reservation.reservedSpendMicros
-        ) ?: return false
+        ) ?: return@withLock false
         reservations[reservation.reservationId] = stored
         true
     }
@@ -68,7 +71,8 @@ class InMemoryProviderQuotaReservationStore(
         budget: QuotaBudget
     ): ProviderQuotaSettlement = mutex.withLock {
         require(budget == ledger.budget)
-        val stored = reservations[reservationId] ?: return@withLock ProviderQuotaSettlement.UNKNOWN_RESERVATION
+        val stored = reservations[reservationId]
+            ?: return@withLock ProviderQuotaSettlement.UNKNOWN_RESERVATION
         when (ledger.settle(stored, actualTokens, actualSpendMicros)) {
             QuotaLedger.Settlement.SETTLED -> ProviderQuotaSettlement.SETTLED
             QuotaLedger.Settlement.SETTLED_OVER_BUDGET -> ProviderQuotaSettlement.SETTLED_OVER_BUDGET
