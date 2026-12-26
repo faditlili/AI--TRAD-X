@@ -108,8 +108,10 @@ fun AiStudioScreen() {
                     inferenceOutput = null
                     try {
                         val watchlist = withContext(Dispatchers.IO) { marketRepository.refresh() }
-                        val btc = watchlist.instruments.firstOrNull { it.symbol == "BTCUSDT" }?.analysis
-                        require(btc?.status == AnalysisDataStatus.READY) {
+                        val btc = requireNotNull(
+                            watchlist.instruments.firstOrNull { it.symbol == "BTCUSDT" }?.analysis
+                                ?.takeIf { it.status == AnalysisDataStatus.READY }
+                        ) {
                             "BTCUSDT market data is not fresh and verified; local analysis was blocked."
                         }
                         val prompt = buildLocalMarketAdvisoryPrompt(btc, watchlist.crossAssetRisk)
@@ -237,7 +239,7 @@ private fun buildLocalMarketAdvisoryPrompt(
 ): String {
     val indicators = snapshot.indicators
         .filter { it.valid && it.value?.isFinite() == true }
-        .joinToString("\\n") { "${it.name}=${it.value}" }
+        .joinToString("\n") { "${it.name}=${it.value}" }
         .take(8_000)
     val riskContext = crossAssetRisk?.let { risk ->
         val benchmarkCorrelations = risk.correlationMatrix[risk.benchmarkSymbol].orEmpty()
