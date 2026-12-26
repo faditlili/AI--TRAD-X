@@ -12,7 +12,7 @@ import androidx.room3.PrimaryKey
     tableName = "provider_quota_reservations",
     indices = [
         Index(value = ["providerId", "dayKey", "requestId", "attempt"], unique = true),
-        Index(value = ["providerId", "dayKey", "status"])
+        Index(value = ["providerId", "modelId", "dayKey", "status"])
     ]
 )
 data class ProviderQuotaReservationEntity(

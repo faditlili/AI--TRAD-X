@@ -25,10 +25,10 @@ interface ProviderQuotaReservationDao {
 
     @Query("""
         SELECT COUNT(*) FROM provider_quota_reservations
-        WHERE providerId = :providerId AND dayKey = :dayKey
+        WHERE providerId = :providerId AND modelId = :modelId AND dayKey = :dayKey
           AND status IN ('PENDING', 'AMBIGUOUS', 'SETTLED', 'SETTLED_OVER_BUDGET')
     """)
-    suspend fun countBillableAttempts(providerId: String, dayKey: String): Long
+    suspend fun countBillableAttempts(providerId: String, modelId: String, dayKey: String): Long
 
     @Query("""
         SELECT COALESCE(SUM(
@@ -36,10 +36,10 @@ interface ProviderQuotaReservationDao {
                  THEN actualTokens ELSE reservedTokens END
         ), 0)
         FROM provider_quota_reservations
-        WHERE providerId = :providerId AND dayKey = :dayKey
+        WHERE providerId = :providerId AND modelId = :modelId AND dayKey = :dayKey
           AND status IN ('PENDING', 'AMBIGUOUS', 'SETTLED', 'SETTLED_OVER_BUDGET')
     """)
-    suspend fun accountedTokens(providerId: String, dayKey: String): Long
+    suspend fun accountedTokens(providerId: String, modelId: String, dayKey: String): Long
 
     @Query("""
         SELECT COALESCE(SUM(
@@ -47,10 +47,10 @@ interface ProviderQuotaReservationDao {
                  THEN actualSpendMicros ELSE reservedSpendMicros END
         ), 0)
         FROM provider_quota_reservations
-        WHERE providerId = :providerId AND dayKey = :dayKey
+        WHERE providerId = :providerId AND modelId = :modelId AND dayKey = :dayKey
           AND status IN ('PENDING', 'AMBIGUOUS', 'SETTLED', 'SETTLED_OVER_BUDGET')
     """)
-    suspend fun accountedSpendMicros(providerId: String, dayKey: String): Long
+    suspend fun accountedSpendMicros(providerId: String, modelId: String, dayKey: String): Long
 
     @Transaction
     suspend fun reserveWithinBudget(
@@ -59,9 +59,9 @@ interface ProviderQuotaReservationDao {
     ): Boolean {
         require(record.status == "PENDING")
         require(record.actualTokens == null && record.actualSpendMicros == null)
-        val requests = countBillableAttempts(record.providerId, record.dayKey)
-        val tokens = accountedTokens(record.providerId, record.dayKey)
-        val spend = accountedSpendMicros(record.providerId, record.dayKey)
+        val requests = countBillableAttempts(record.providerId, record.modelId, record.dayKey)
+        val tokens = accountedTokens(record.providerId, record.modelId, record.dayKey)
+        val spend = accountedSpendMicros(record.providerId, record.modelId, record.dayKey)
         val requestsAfter = Math.addExact(requests, 1L)
         val tokensAfter = Math.addExact(tokens, record.reservedTokens)
         val spendAfter = Math.addExact(spend, record.reservedSpendMicros)
@@ -92,8 +92,8 @@ interface ProviderQuotaReservationDao {
 
         // SUM overflow throws and rolls the transaction back, leaving the reservation pending.
         val requests = countBillableAttempts(current.providerId, current.dayKey)
-        val tokens = accountedTokens(current.providerId, current.dayKey)
-        val spend = accountedSpendMicros(current.providerId, current.dayKey)
+        val tokens = accountedTokens(current.providerId, current.modelId, current.dayKey)
+        val spend = accountedSpendMicros(current.providerId, current.modelId, current.dayKey)
         val overBudget = requests > budget.maxRequestsPerDay.toLong() ||
             tokens > budget.maxTokensPerDay ||
             spend > budget.maxSpendMicrosPerDay
@@ -149,8 +149,8 @@ interface ProviderQuotaReservationDao {
 
     @Query("""
         SELECT * FROM provider_quota_reservations
-        WHERE providerId = :providerId AND dayKey = :dayKey
+        WHERE providerId = :providerId AND modelId = :modelId AND dayKey = :dayKey
         ORDER BY createdAtMillis ASC
     """)
-    suspend fun recordsForDay(providerId: String, dayKey: String): List<ProviderQuotaReservationEntity>
+    suspend fun recordsForDay(providerId: String, modelId: String, dayKey: String): List<ProviderQuotaReservationEntity>
 }
