@@ -100,6 +100,23 @@ class ModelRuntimeTest {
         }
     }
 
+    @Test fun rejectedReplacementDoesNotMaskAnExistingRuntimeFault() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend().apply { failGenerate = true }
+            val runtime = runtime(backend, cache)
+            runtime.load(artifact, estimate(), 1_000, false)
+            assertFailsWith<IllegalStateException> { runtime.generate("trigger fault", 8) }
+            val invalidReplacement = artifact.copy(id = "bad-replacement", sha256 = "b".repeat(64))
+            assertFailsWith<IllegalArgumentException> {
+                runtime.load(invalidReplacement, estimate(), 1_000, false)
+            }
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+            assertFailsWith<IllegalStateException> { runtime.generate("must remain blocked", 8) }
+            runtime.unload()
+        }
+    }
+
     @Test fun sourceMutationAfterStagingDoesNotChangeBackendInput() {
         withArtifact { artifact, cache ->
             val stager = VerifiedFileArtifactStager(cache)

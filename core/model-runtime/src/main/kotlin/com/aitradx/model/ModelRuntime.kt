@@ -79,7 +79,13 @@ class ModelRuntime(
 
     /** Keep an already active model READY if a replacement request is rejected. */
     private fun publishRejectedLoad(failure: Throwable) {
-        publish(if (active == null) ModelRuntimePhase.FAILED else ModelRuntimePhase.READY, failure)
+        val currentPhase = mutableState.value.phase
+        val nextPhase = when {
+            active == null -> ModelRuntimePhase.FAILED
+            currentPhase == ModelRuntimePhase.FAILED -> ModelRuntimePhase.FAILED
+            else -> ModelRuntimePhase.READY
+        }
+        publish(nextPhase, failure)
     }
 
     private fun loadAfterDecision(artifact: ModelArtifact, decision: ModelLoadDecision) {
@@ -164,6 +170,9 @@ class ModelRuntime(
     fun generate(prompt: String, maxTokens: Int): String {
         require(prompt.isNotBlank() && maxTokens > 0)
         val artifact = active ?: error("no model loaded")
+        check(mutableState.value.phase == ModelRuntimePhase.READY) {
+            "model runtime is not READY; resolve the current runtime fault before inference"
+        }
         publish(ModelRuntimePhase.GENERATING)
         return try {
             backends.getValue(artifact.format).generate(prompt, maxTokens).also {
