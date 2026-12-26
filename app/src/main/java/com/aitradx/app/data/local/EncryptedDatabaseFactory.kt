@@ -40,22 +40,20 @@ class EncryptedDatabaseFactory(context: Context) {
         val retainedKey = databaseKey.copyOf()
         var openedDatabase: AiTradXDatabase? = null
         try {
-            // SQLCipher's open-time WAL configuration applies NORMAL after its
-            // postKey hook. Set FULL only after Room has finished configuring WAL.
             val driver = SQLCipherDriver(retainedKey, null, null, true)
             val file = appContext.getDatabasePath(DATABASE_NAME)
             file.parentFile?.mkdirs()
             val db = Room.databaseBuilder(appContext, AiTradXDatabase::class.java, file.absolutePath)
                 .setDriver(driver)
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-                // Do not configure destructive migration or data-loss recovery.
-                .addMigrations(CandlePrecisionMigration.MIGRATION_1_2)
+                // No destructive migration: a missing migration must fail closed.
+                .addMigrations(
+                    CandlePrecisionMigration.MIGRATION_1_2,
+                    ProviderQuotaMigration.MIGRATION_2_3
+                )
                 .build()
             openedDatabase = db
 
-            // Set and read back the mode on Room's actual writer connection.
-            // This is repeated on every open, after SQLCipher has applied its
-            // own journal-mode defaults. Fail closed if FULL cannot be enforced.
             db.useWriterConnection { writer ->
                 writer.executeSQL("PRAGMA synchronous=FULL")
                 writer.usePrepared("PRAGMA synchronous") { statement ->
