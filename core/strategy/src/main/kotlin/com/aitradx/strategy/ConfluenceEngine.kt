@@ -1,6 +1,8 @@
 package com.aitradx.strategy
 
 import com.aitradx.market.CandleValidator
+import com.aitradx.market.CandleInterval
+import com.aitradx.market.CandleSeriesValidator
 import com.aitradx.quant.ExponentialMovingAverage
 
 enum class MarketRegime { TREND_UP, TREND_DOWN, RANGE, INSUFFICIENT_DATA, INVALID_DATA, STALE_DATA }
@@ -42,10 +44,18 @@ class ConfluenceEngine(
     }
 
     fun evaluate(context: StrategyContext): ConfluenceResult {
-        val closed = context.candles.filter { it.isClosed }.sortedBy { it.closeTime }
-        val invalid = closed.flatMap { CandleValidator.validate(it) }
-        if (closed.isEmpty() || invalid.isNotEmpty()) {
-            return blocked(context.symbol, MarketRegime.INVALID_DATA, "invalid or missing closed candles")
+        if (context.symbol.isBlank() || context.nowMillis < 0) {
+            return blocked(context.symbol, MarketRegime.INVALID_DATA, "invalid strategy context")
+        }
+        val closed = context.candles.filter { it.isClosed }
+        val validationError = CandleSeriesValidator.validateClosedSeries(closed)
+        if (validationError != null || closed.any { it.symbol != context.symbol }) {
+            return blocked(context.symbol, MarketRegime.INVALID_DATA, validationError ?: "strategy symbol mismatch")
+        }
+        val interval = CandleInterval.fromWire(closed.first().interval)
+            ?: return blocked(context.symbol, MarketRegime.INVALID_DATA, "unsupported candle interval")
+        if (closed.zipWithNext().any { (a, b) -> b.openTime - a.openTime != interval.durationMillis }) {
+            return blocked(context.symbol, MarketRegime.INVALID_DATA, "gapped strategy candle series")
         }
         val latest = closed.last()
         if (context.nowMillis < latest.closeTime ||
@@ -63,8 +73,14 @@ class ConfluenceEngine(
             fast < slow -> MarketRegime.TREND_DOWN
             else -> MarketRegime.RANGE
         }
-        val votes = strategies.map { it.evaluate(context.copy(candles = closed)) }
-            .filter { it.symbol == context.symbol && it.confidence.isFinite() && it.confidence in 0.0..1.0 }
+        // A strategy may fail independently; isolate it and accept at most one vote per strategy id.
+        // Duplicate registrations must never manufacture extra consensus weight.
+        val votes = strategies.mapNotNull { strategy ->
+            runCatching { strategy.evaluate(context.copy(candles = closed)) }.getOrNull()
+        }.filter {
+            it.strategyId.isNotBlank() && it.symbol == context.symbol &&
+                it.confidence.isFinite() && it.confidence in 0.0..1.0
+        }.distinctBy { it.strategyId }
         val longScore = votes.filter { it.direction == Direction.LONG_BIAS }
             .sumOf { (weights[it.strategyId] ?: 1.0) * it.confidence }
         val shortScore = votes.filter { it.direction == Direction.SHORT_BIAS }

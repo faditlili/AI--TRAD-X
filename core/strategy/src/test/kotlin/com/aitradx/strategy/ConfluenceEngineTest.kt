@@ -31,10 +31,51 @@ class ConfluenceEngineTest {
         assertEquals(MarketRegime.INVALID_DATA, result.regime)
     }
 
+
+    @Test fun duplicateStrategyIdsCannotManufactureConsensus() {
+        val data = candles((1..100).map { (100 + it).toDouble() })
+        val duplicate = Strategy { c ->
+            StrategyEvaluation("same-id", c.symbol, Direction.LONG_BIAS, 0.95, listOf("duplicate"))
+        }
+        val result = ConfluenceEngine(
+            listOf(duplicate, duplicate),
+            config = ConfluenceConfig(minimumAgreement = 2, minimumDirectionalScore = 0.1)
+        ).evaluate(StrategyContext("BTCUSDT", data, 6_000_000))
+        assertEquals(Direction.NEUTRAL, result.direction)
+        assertEquals(1, result.votes.size)
+    }
+
+    @Test fun throwingStrategyDoesNotCrashTheConfluenceEngine() {
+        val data = candles((1..100).map { (100 + it).toDouble() })
+        val broken = Strategy { error("strategy failure") }
+        val valid = Strategy { c ->
+            StrategyEvaluation("valid-up", c.symbol, Direction.LONG_BIAS, 0.8, listOf("valid"))
+        }
+        val result = ConfluenceEngine(
+            listOf(broken, valid),
+            config = ConfluenceConfig(minimumAgreement = 1, minimumDirectionalScore = 0.1)
+        ).evaluate(StrategyContext("BTCUSDT", data, 6_000_000))
+        assertEquals(Direction.LONG_BIAS, result.direction)
+        assertEquals(1, result.votes.size)
+    }
+
+    @Test fun gappedCandleSeriesCannotProduceStrategyConsensus() {
+        val data = candles((1..100).map { (100 + it).toDouble() }).toMutableList()
+        data[data.lastIndex] = data.last().copy(
+            openTime = data.last().openTime + 60_000L,
+            closeTime = data.last().closeTime + 60_000L
+        )
+        val result = ConfluenceEngine(listOf(MovingAverageCross(3, 8)))
+            .evaluate(StrategyContext("BTCUSDT", data, 6_000_000))
+        assertEquals(Direction.NEUTRAL, result.direction)
+        assertEquals(MarketRegime.INVALID_DATA, result.regime)
+    }
+
     @Test fun scoreIsBoundedAndNotLabeledAsProbability() {
         val data = candles((1..100).map { (100 + it).toDouble() })
-        val strategy = Strategy { c -> StrategyEvaluation("up", c.symbol, Direction.LONG_BIAS, 0.8, listOf("test")) }
-        val engine = ConfluenceEngine(listOf(strategy, strategy), config = ConfluenceConfig(
+        val first = Strategy { c -> StrategyEvaluation("up-a", c.symbol, Direction.LONG_BIAS, 0.8, listOf("test")) }
+        val second = Strategy { c -> StrategyEvaluation("up-b", c.symbol, Direction.LONG_BIAS, 0.8, listOf("test")) }
+        val engine = ConfluenceEngine(listOf(first, second), config = ConfluenceConfig(
             minimumAgreement = 2, minimumDirectionalScore = 0.5, maximumDataAgeMillis = 200_000
         ))
         val result = engine.evaluate(StrategyContext("BTCUSDT", data, 6_000_000))
