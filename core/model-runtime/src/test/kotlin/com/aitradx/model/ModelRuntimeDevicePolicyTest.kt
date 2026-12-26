@@ -10,8 +10,6 @@ import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class ModelRuntimeDevicePolicyTest {
     private class Backend : ModelBackend {
@@ -89,13 +87,24 @@ class ModelRuntimeDevicePolicyTest {
         }
     }
 
-    @Test fun disablesGpuReservationWhenThermalBudgetDisallowsGpu() {
+    @Test fun countsGpuReservationInAllowedThermalState() {
         withArtifact { artifact, cache ->
             val backend = Backend()
             val runtime = ModelRuntime(mapOf(ModelFormat.GGUF to backend), VerifiedFileArtifactStager(cache))
-            val estimate = ModelMemoryEstimate(100, 1, 1, 1, 1, 1, gpuReservationBytes = 1_000)
-            runtime.load(artifact, estimate, snapshot(), false)
-            assertEquals((4L * 1024 * 1024 * 1024 * 0.35).toLong(), backend.budget)
+            val budget = (4L * 1024 * 1024 * 1024 * 0.35).toLong()
+            val estimate = ModelMemoryEstimate(
+                residentWeightsBytes = budget - 500,
+                layerCount = 1,
+                keyValueHeadCount = 1,
+                headDimension = 1,
+                contextTokens = 1,
+                bytesPerKeyValueElement = 1,
+                gpuReservationBytes = 1_000
+            )
+            assertFailsWith<IllegalArgumentException> {
+                runtime.load(artifact, estimate, snapshot(thermal = 2), false)
+            }
+            assertEquals(0, backend.calls)
         }
     }
 
