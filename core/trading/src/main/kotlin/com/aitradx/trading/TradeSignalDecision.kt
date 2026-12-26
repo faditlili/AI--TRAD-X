@@ -1,6 +1,8 @@
 package com.aitradx.trading
 
+import com.aitradx.strategy.AnalysisDataStatus
 import com.aitradx.strategy.Direction
+import com.aitradx.strategy.MarketIntelligenceSnapshot
 import com.aitradx.strategy.StrategyEvaluation
 
 enum class TradeAction { BUY, SELL, HOLD }
@@ -24,6 +26,37 @@ class TradeSignalDecisionEngine(
     init {
         require(minimumConfidence.isFinite() && minimumConfidence in 0.0..1.0)
         require(maximumSignalAgeMillis > 0)
+    }
+
+    /**
+     * Consumes the complete market-intelligence result rather than an isolated
+     * strategy vote. Invalid, stale, incomplete or non-consensus snapshots fail closed.
+     */
+    fun decide(snapshot: MarketIntelligenceSnapshot, nowMillis: Long): TradeSignalDecision {
+        val confidence = snapshot.confluence.agreementScore
+        fun hold(reason: String) = TradeSignalDecision(
+            TradeAction.HOLD, snapshot.symbol, confidence.takeIf { it.isFinite() } ?: 0.0,
+            (snapshot.reasons + snapshot.confluence.blockedReasons + reason).distinct()
+        )
+        if (snapshot.status != AnalysisDataStatus.READY) return hold("market intelligence is not ready: ${snapshot.status}")
+        if (snapshot.symbol.isBlank()) return hold("missing market symbol")
+        if (!confidence.isFinite() || confidence !in 0.0..1.0) return hold("invalid confluence score")
+        if (!snapshot.isActionable) return hold("strategy confluence is not actionable")
+        if (snapshot.asOfMillis <= 0L || snapshot.receivedAtMillis <= 0L) return hold("missing market snapshot timestamps")
+        if (nowMillis < snapshot.asOfMillis || nowMillis < snapshot.receivedAtMillis) return hold("market snapshot timestamp is in the future")
+        val direction = when (snapshot.confluence.direction) {
+            Direction.LONG_BIAS -> Direction.LONG_BIAS
+            Direction.SHORT_BIAS -> Direction.SHORT_BIAS
+            Direction.NEUTRAL -> return hold("no directional consensus")
+        }
+        val evaluation = StrategyEvaluation(
+            strategyId = "market-intelligence-confluence",
+            symbol = snapshot.symbol,
+            direction = direction,
+            confidence = confidence,
+            reasons = (snapshot.reasons + snapshot.confluence.votes.flatMap { it.reasons }).distinct()
+        )
+        return decide(evaluation, snapshot.asOfMillis, nowMillis)
     }
 
     fun decide(
