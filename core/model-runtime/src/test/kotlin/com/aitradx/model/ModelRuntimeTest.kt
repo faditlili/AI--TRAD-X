@@ -253,7 +253,7 @@ class ModelRuntimeTest {
             val runtime = runtime(backend, cache)
             runtime.load(artifact, estimate(), 1_000, false)
             backend.failOnLoadCalls = setOf(2, 3)
-            backend.failUnloadOnCall = 2
+            backend.failUnloadOnCall = 3
             assertFailsWith<IllegalStateException> {
                 runtime.load(artifact.copy(id = "replacement", displayName = "Replacement"), estimate(), 1_000, false)
             }
