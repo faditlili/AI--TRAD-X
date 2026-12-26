@@ -7,7 +7,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
 
 class ProviderExecutionCoordinatorTest {
     private val request = ProviderRequest("analysis", 64, "req-1")
@@ -18,10 +17,22 @@ class ProviderExecutionCoordinatorTest {
     fun executesSelectedProviderOnceByDefault() = runBlocking {
         var calls = 0
         val adapter = adapter("p1") { calls++; response() }
-        val result = coordinator().execute(request, listOf(config), listOf(adapter), listOf(health), emptyMap(), nowMillis = { 100 })
+        val result = coordinator().execute(request, listOf(config), listOf(adapter), listOf(health), emptyMap(), nowMillis = { 100 }, quotaPolicies = policies("p1"))
         assertIs<ProviderExecutionResult.Success>(result)
         assertEquals(1, calls)
         assertEquals(1, (result as ProviderExecutionResult.Success).attempts)
+    }
+
+    @Test
+    fun requiresExplicitQuotaPolicyBeforeDispatch() = runBlocking {
+        var calls = 0
+        val result = coordinator().execute(
+            request, listOf(config), listOf(adapter("p1") { calls++; response() }),
+            listOf(health), emptyMap(), nowMillis = { 100 }
+        )
+        assertIs<ProviderExecutionResult.Failure>(result)
+        assertIs<ProviderQuotaConfigurationMissingException>((result as ProviderExecutionResult.Failure).cause)
+        assertEquals(0, calls)
     }
 
     @Test
@@ -46,9 +57,8 @@ class ProviderExecutionCoordinatorTest {
     fun rejectsQuotaBeforeCallingProvider() = runBlocking {
         val ledger = QuotaLedger(QuotaBudget(0, 0, 0), "day")
         var calls = 0
-        val adapter = adapter("p1") { calls++; response() }
         val result = coordinator().execute(
-            request, listOf(config), listOf(adapter), listOf(health), emptyMap(),
+            request, listOf(config), listOf(adapter("p1") { calls++; response() }), listOf(health), emptyMap(),
             nowMillis = { 100 },
             quotaPolicies = mapOf("p1" to ProviderQuotaPolicy(ledger, TokenPricing(1, 1), 20))
         )
@@ -60,19 +70,20 @@ class ProviderExecutionCoordinatorTest {
     @Test
     fun retainsReservationWhenProviderUsageIsUnknown() = runBlocking {
         val ledger = QuotaLedger(QuotaBudget(2, 100, 10_000), "day")
-        val adapter = adapter("p1") { ProviderResponse("ok", null, null, 1) }
         val result = coordinator().execute(
-            request, listOf(config), listOf(adapter), listOf(health), emptyMap(),
-            nowMillis = { 100 },
+            request, listOf(config), listOf(adapter("p1") { ProviderResponse("ok", null, null, 1) }),
+            listOf(health), emptyMap(), nowMillis = { 100 },
             quotaPolicies = mapOf("p1" to ProviderQuotaPolicy(ledger, TokenPricing(1, 1), 20))
         )
-        assertIs<ProviderExecutionResult.Success>(result)
+        assertIs<ProviderExecutionResult.Failure>(result)
+        assertIs<ProviderUsageUnavailableException>((result as ProviderExecutionResult.Failure).cause)
         assertEquals(1, ledger.snapshot().pendingRequests)
         assertEquals(84, ledger.snapshot().reservedTokens)
     }
 
     @Test
-    fun retriesOnlyWhenCallerDeclaresRepeatSafeAndFailureIsRetryable() = runBlocking {
+    fun retriesReserveEachPotentiallyBillableAttemptSeparately() = runBlocking {
+        val ledger = QuotaLedger(QuotaBudget(5, 500, 50_000), "day")
         var calls = 0
         val adapter = adapter("p1") {
             calls++
@@ -80,19 +91,23 @@ class ProviderExecutionCoordinatorTest {
             response()
         }
         val result = coordinator(retryable = { it is IllegalStateException }).execute(
-            request, listOf(config), listOf(adapter), listOf(health), emptyMap(), repeatSafe = true, nowMillis = { 100 }
+            request, listOf(config), listOf(adapter), listOf(health), emptyMap(),
+            repeatSafe = true, nowMillis = { 100 },
+            quotaPolicies = mapOf("p1" to ProviderQuotaPolicy(ledger, TokenPricing(1, 1), 20))
         )
         assertIs<ProviderExecutionResult.Success>(result)
         assertEquals(2, calls)
-        assertEquals(2, (result as ProviderExecutionResult.Success).attempts)
+        assertEquals(2, ledger.snapshot().pendingRequests + ledger.snapshot().committedRequests)
+        assertEquals(1, ledger.snapshot().committedRequests)
+        assertEquals(1, ledger.snapshot().pendingRequests)
     }
 
     @Test
     fun doesNotRetryPermanentFailure() = runBlocking {
         var calls = 0
-        val adapter = adapter("p1") { calls++; throw IllegalArgumentException("invalid request") }
         val result = coordinator(retryable = { it is IllegalStateException }).execute(
-            request, listOf(config), listOf(adapter), listOf(health), emptyMap(), repeatSafe = true, nowMillis = { 100 }
+            request, listOf(config), listOf(adapter("p1") { calls++; throw IllegalArgumentException("invalid request") }),
+            listOf(health), emptyMap(), repeatSafe = true, nowMillis = { 100 }, quotaPolicies = policies("p1")
         )
         assertIs<ProviderExecutionResult.Failure>(result)
         assertEquals(1, calls)
@@ -103,11 +118,10 @@ class ProviderExecutionCoordinatorTest {
         val breaker = CircuitBreaker(1, 10)
         breaker.recordFailure(0)
         breaker.allowRequest(10)
-        val adapter = adapter("p1") { throw CancellationException("caller cancelled") }
         assertFailsWith<CancellationException> {
             coordinator().execute(
-                request, listOf(config), listOf(adapter), listOf(health),
-                mapOf("p1" to breaker), nowMillis = { 100 }
+                request, listOf(config), listOf(adapter("p1") { throw CancellationException("caller cancelled") }),
+                listOf(health), mapOf("p1" to breaker), nowMillis = { 100 }, quotaPolicies = policies("p1")
             )
         }
         assertEquals(BreakerState.HALF_OPEN, breaker.state(100))
@@ -117,9 +131,9 @@ class ProviderExecutionCoordinatorTest {
     @Test
     fun timeoutIsReportedAsProviderFailure() = runBlocking {
         val slowConfig = config.copy(timeoutMillis = 5)
-        val adapter = adapter("p1") { delay(100); response() }
         val result = coordinator().execute(
-            request, listOf(slowConfig), listOf(adapter), listOf(health), emptyMap(), nowMillis = { 100 }
+            request, listOf(slowConfig), listOf(adapter("p1") { delay(100); response() }),
+            listOf(health), emptyMap(), nowMillis = { 100 }, quotaPolicies = policies("p1")
         )
         assertIs<ProviderExecutionResult.Failure>(result)
         assertIs<ProviderTimeoutException>((result as ProviderExecutionResult.Failure).cause)
@@ -139,12 +153,22 @@ class ProviderExecutionCoordinatorTest {
         )
         val result = coordinator.execute(
             request, listOf(config, secondConfig), listOf(first, second),
-            listOf(health, secondHealth), emptyMap(), repeatSafe = true, nowMillis = { 100 }
+            listOf(health, secondHealth), emptyMap(), repeatSafe = true, nowMillis = { 100 },
+            quotaPolicies = policies("p1", "p2")
         )
         assertIs<ProviderExecutionResult.Success>(result)
         assertEquals("p2", (result as ProviderExecutionResult.Success).providerId)
         assertEquals(1, fallbackCalls)
     }
+
+    private fun policies(vararg ids: String): Map<String, ProviderQuotaPolicy> =
+        ids.associateWith {
+            ProviderQuotaPolicy(
+                QuotaLedger(QuotaBudget(100, 1_000_000, 1_000_000_000), "test-day"),
+                TokenPricing(1, 1),
+                100_000
+            )
+        }
 
     private fun coordinator(retryable: (Throwable) -> Boolean = { false }) =
         ProviderExecutionCoordinator(

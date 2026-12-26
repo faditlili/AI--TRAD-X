@@ -6,8 +6,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 
 /**
- * Executes advisory, read-only model completions. Repeating a request is opt-in because
- * remote providers may bill each attempt even when the caller sees only one response.
+ * Executes advisory, read-only model completions. Every remote attempt must have an
+ * explicit quota policy. Retries are separately reserved because providers may bill each attempt.
  */
 class ProviderExecutionCoordinator(
     private val router: ProviderRouter,
@@ -58,28 +58,37 @@ class ProviderExecutionCoordinator(
             }
 
             val quotaPolicy = quotaPolicies[selected.id]
-            val reservation = if (quotaPolicy != null) {
-                quotaPolicy.reserve(request) ?: return ProviderExecutionResult.Failure(
-                    ProviderQuotaExceededException(selected.id),
+                ?: return ProviderExecutionResult.Failure(
+                    ProviderQuotaConfigurationMissingException(selected.id),
                     attempted.toList(),
                     fallbacksUsed
                 )
-            } else null
 
             attempted += selected.id
             val adapter = adapterById.getValue(selected.id)
             val attempts = if (repeatSafe) retryPolicy.maxAttempts else 1
 
             for (attempt in 1..attempts) {
+                // Each remote attempt can be billed independently. Never share one reservation
+                // across retries or providers, and retain ambiguous attempts for reconciliation.
+                val reservation = quotaPolicy.reserve(request, selected.id, attempt)
+                    ?: return ProviderExecutionResult.Failure(
+                        ProviderQuotaExceededException(selected.id),
+                        attempted.toList(),
+                        fallbacksUsed
+                    )
                 try {
                     val response = withTimeout(selected.timeoutMillis) {
                         adapter.complete(request)
                     }
-                    if (reservation != null && quotaPolicy != null &&
-                        response.inputTokens != null && response.outputTokens != null
-                    ) {
-                        quotaPolicy.settle(reservation, response.inputTokens, response.outputTokens)
+                    if (response.inputTokens == null || response.outputTokens == null) {
+                        return ProviderExecutionResult.Failure(
+                            ProviderUsageUnavailableException(selected.id),
+                            attempted.toList(),
+                            fallbacksUsed
+                        )
                     }
+                    quotaPolicy.settle(reservation, response.inputTokens, response.outputTokens)
                     breaker?.recordSuccess()
                     return ProviderExecutionResult.Success(selected.id, response, attempt)
                 } catch (timeout: TimeoutCancellationException) {
@@ -97,7 +106,7 @@ class ProviderExecutionCoordinator(
 
                 delay(retryPolicy.delayForAttempt(attempt))
             }
-            // An ambiguous failure deliberately retains its reservation for reconciliation.
+            // Reservations for failed/ambiguous attempts remain pending for reconciliation.
         }
 
         return ProviderExecutionResult.Failure(
@@ -115,13 +124,19 @@ data class ProviderQuotaPolicy(
 ) {
     init { require(maximumInputTokens >= 0) }
 
-    internal fun reserve(request: ProviderRequest): QuotaLedger.Reservation? {
+    internal fun reserve(
+        request: ProviderRequest,
+        providerId: String,
+        attempt: Int
+    ): QuotaLedger.Reservation? {
+        require(providerId.isNotBlank() && attempt > 0)
         val maximumOutputTokens = request.maxTokens.toLong()
         val maximumTotalTokens = Math.addExact(maximumInputTokens, maximumOutputTokens)
         val maximumSpend = ProviderCostEstimator.estimate(
             maximumInputTokens, maximumOutputTokens, pricing
         )
-        return ledger.reserve(request.requestId, maximumTotalTokens, maximumSpend)
+        val attemptId = "${request.requestId}:${providerId}:${attempt}"
+        return ledger.reserve(attemptId, maximumTotalTokens, maximumSpend)
     }
 
     internal fun settle(
@@ -160,3 +175,7 @@ class ProviderTimeoutException(
 class ProviderUnavailableException(message: String) : Exception(message)
 class ProviderQuotaExceededException(providerId: String) :
     Exception("Provider $providerId daily quota reservation was rejected")
+class ProviderQuotaConfigurationMissingException(providerId: String) :
+    Exception("Provider $providerId has no explicit quota policy")
+class ProviderUsageUnavailableException(providerId: String) :
+    Exception("Provider $providerId returned no complete token usage; reservation retained")
