@@ -1,6 +1,10 @@
 pluginManagement {
     repositories {
         google()
+        // Keep a second canonical Maven Central endpoint ahead of the Gradle
+        // Plugin Portal. This prevents a transient Central endpoint failure
+        // from making a published Kotlin Gradle plugin appear unavailable.
+        maven { url = uri("https://repo1.maven.org/maven2") }
         mavenCentral()
         gradlePluginPortal()
     }
