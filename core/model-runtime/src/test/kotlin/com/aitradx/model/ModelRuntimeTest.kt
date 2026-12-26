@@ -14,6 +14,7 @@ private class FakeBackend : ModelBackend {
     override val format = ModelFormat.GGUF
     var loaded = false
     var failLoad = false
+    var failGenerate = false
     var failOnLoadCall: Int? = null
     var loadCalls = 0
     var lastLoadedArtifact: ModelArtifact? = null
@@ -25,7 +26,10 @@ private class FakeBackend : ModelBackend {
         loaded = true
         if (failLoad || loadCalls == failOnLoadCall) error("native initialization failed")
     }
-    override fun generate(prompt: String, maxTokens: Int) = "ok"
+    override fun generate(prompt: String, maxTokens: Int): String {
+        if (failGenerate) error("native generation failed")
+        return "ok"
+    }
     override fun unload() { loaded = false }
 }
 
@@ -64,6 +68,24 @@ class ModelRuntimeTest {
             assertTrue(File(backend.lastLoadedArtifact!!.localPath).canonicalPath.startsWith(cache.canonicalPath))
             assertEquals(1_000L, backend.lastBudgetBytes)
             runtime.unload()
+            assertFalse(backend.loaded)
+            assertEquals(ModelRuntimePhase.IDLE, runtime.state.value.phase)
+            assertNull(runtime.state.value.activeModelId)
+        }
+    }
+
+    @Test fun unloadsActiveModelAfterGenerationFailure() {
+        withArtifact { artifact, cache ->
+            val backend = FakeBackend().apply { failGenerate = true }
+            val runtime = runtime(backend, cache)
+            runtime.load(artifact, estimate(), 1_000, false)
+            assertFailsWith<IllegalStateException> { runtime.generate("trigger failure", 8) }
+            assertEquals(ModelRuntimePhase.FAILED, runtime.state.value.phase)
+            assertEquals(artifact.id, runtime.state.value.activeModelId)
+            assertTrue(backend.loaded)
+
+            runtime.unload()
+
             assertFalse(backend.loaded)
             assertEquals(ModelRuntimePhase.IDLE, runtime.state.value.phase)
             assertNull(runtime.state.value.activeModelId)
