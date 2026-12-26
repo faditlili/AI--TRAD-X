@@ -95,6 +95,42 @@ class MarketDataSyncCoordinatorTest {
         assertEquals(3 * interval.durationMillis, persistence.checkpoint?.lastClosedOpenTime)
     }
 
+
+    @Test fun rejectsUnalignedSyncWindowBeforeFetchingOrPersisting() = runSuspend {
+        val persistence = MemoryPersistence()
+        var fetchCalls = 0
+        val source = ClosedCandlePageSource { _, _, _, _, _ ->
+            fetchCalls++
+            emptyList()
+        }
+        val coordinator = MarketDataSyncCoordinator(source, persistence, { 1234L })
+        assertFailsWith<IllegalArgumentException> {
+            coordinator.synchronize(symbol, interval, 1L, 2 * interval.durationMillis)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            coordinator.synchronize(symbol, interval, 0L, 2 * interval.durationMillis + 1L)
+        }
+        assertEquals(0, fetchCalls)
+        assertNull(persistence.checkpoint)
+        assertEquals(0, persistence.candles.size)
+    }
+
+    @Test fun rejectsMisalignedPersistedCheckpointBeforeFetching() = runSuspend {
+        val persistence = MemoryPersistence().apply {
+            checkpoint = MarketDataCheckpoint(symbol, interval, 1L, 10L)
+        }
+        var fetchCalls = 0
+        val source = ClosedCandlePageSource { _, _, _, _, _ ->
+            fetchCalls++
+            emptyList()
+        }
+        val coordinator = MarketDataSyncCoordinator(source, persistence, { 1234L })
+        assertFailsWith<IllegalArgumentException> {
+            coordinator.synchronize(symbol, interval, 0L, 3 * interval.durationMillis)
+        }
+        assertEquals(0, fetchCalls)
+    }
+
     @Test fun failedCommitDoesNotAdvanceCheckpointOrExposePartialCandles() = runSuspend {
         val persistence = MemoryPersistence().apply { failNextCommit = true }
         val source = ClosedCandlePageSource { _, _, start, _, _ -> listOf(candle(start)) }

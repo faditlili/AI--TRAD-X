@@ -36,6 +36,17 @@ class MarketDataSyncCoordinator(
             "checkpoint identity does not match requested market series"
         }
         val duration = interval.durationMillis
+        require(bootstrapFromOpenTime % duration == 0L) {
+            "bootstrap start must align to the exchange candle interval"
+        }
+        require(toExclusive % duration == 0L) {
+            "exclusive sync bound must align to the exchange candle interval"
+        }
+        checkpoint?.let {
+            require(it.lastClosedOpenTime % duration == 0L) {
+                "checkpoint timestamp is not aligned to the candle interval"
+            }
+        }
         val from = checkpoint?.let {
             require(it.lastClosedOpenTime <= Long.MAX_VALUE - duration) { "checkpoint timestamp overflow" }
             it.lastClosedOpenTime + duration
